@@ -65,6 +65,12 @@ export function Onboarding(props: { onDone: () => void }) {
           <button class="btn soft block" onClick={() => setStep('join')}>
             I already have an account
           </button>
+          <p class="made-by">
+            Made by{' '}
+            <a href="https://cristianbagrin.com/" target="_blank" rel="noopener">
+              Chris
+            </a>
+          </p>
         </div>
       </div>
     )
