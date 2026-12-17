@@ -175,14 +175,3 @@
 .sync-note + .account {
   margin-top: 12px;
 }
-.rk-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--rule);
-}
-.rk-row + .account {
-  margin-top: 12px;
-}

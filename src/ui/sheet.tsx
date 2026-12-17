@@ -488,6 +488,8 @@ export function Sheet(props: {
   title?: ComponentChildren
   actions?: ComponentChildren
   wide?: boolean
+  /** 'settings': the Settings window, which lays out its own sections and scrolls them itself */
+  variant?: 'settings'
   children: ComponentChildren
 }): JSX.Element | null {
   const { open } = props
@@ -537,7 +539,7 @@ export function Sheet(props: {
   const dismiss = () => c.backdrop()
 
   return (
-    <dialog ref={dRef} class={props.wide ? 'sheet wide' : 'sheet'} aria-labelledby={title ? titleId : undefined}>
+    <dialog ref={dRef} class={['sheet', props.wide && 'wide', props.variant].filter(Boolean).join(' ')} aria-labelledby={title ? titleId : undefined}>
       <div ref={sRef} class="sheet-scrim" onClick={dismiss} />
       <div ref={pRef} class="sheet-panel" tabIndex={-1}>
         <div ref={scRef} class="sheet-scroll">
