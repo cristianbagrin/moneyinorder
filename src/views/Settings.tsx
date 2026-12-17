@@ -4,7 +4,7 @@ import { refreshRates } from '../lib/rates'
 import { accountsInOrder } from '../lib/accounts'
 import { addSource, changeBase, deleteSource, placeAccount, placeCurrency, placeSource, renameSource, restoreBackup, setTrackAccounts, settings, sources, unarchiveCategory, undoable, updateSettings } from '../lib/store'
 import { replaceRecoveryKey, signOut, switchToAccountKeys } from '../lib/signin'
-import { AccountForm, NO_AUTOFILL } from '../ui/account'
+import { AccountForm, NO_AUTOFILL, WhoField, fieldValue } from '../ui/account'
 import type { DB, Source } from '../lib/types'
 import { CurrencyPicker } from '../ui/currency'
 import { useIndex, useSync } from '../ui/hooks'
@@ -392,7 +392,7 @@ function SyncBox() {
           <AccountForm email={sync.email} />
         </>
       ) : (
-        <RecoveryRow key={String(sync.master)} switching={!sync.master} />
+        <RecoveryRow key={String(sync.master)} switching={!sync.master} email={sync.email} />
       )}
     </Section>
   )
@@ -403,7 +403,7 @@ function SyncBox() {
  * password once; then "Make a new one" replaces the account's key (the old one stops working everywhere). Either
  * may need the password (the session ended) or, after a reset by email, the recovery key.
  */
-function RecoveryRow(props: { switching: boolean }) {
+function RecoveryRow(props: { switching: boolean; email: string }) {
   const [asking, setAsking] = useState<'password' | 'recovery' | 'old-recovery' | null>(props.switching ? 'password' : null)
   const [password, setPassword] = useState('')
   const [key, setKey] = useState('')
@@ -452,9 +452,14 @@ function RecoveryRow(props: { switching: boolean }) {
           noValidate
           onSubmit={(e) => {
             e.preventDefault()
-            if (password && (!keyAsked || key.trim())) void run(password, keyAsked ? key : undefined)
+            const pw = fieldValue(e.currentTarget, 'password')
+            const rk = fieldValue(e.currentTarget, 'recovery-key')
+            setPassword(pw)
+            setKey(rk)
+            if (pw && (!keyAsked || rk.trim())) void run(pw, keyAsked ? rk : undefined)
           }}
         >
+          <WhoField email={props.email} />
           {keyAsked && (
             <p class="account-ask">
               {asking === 'recovery'
@@ -485,7 +490,7 @@ function RecoveryRow(props: { switching: boolean }) {
             />
           )}
           <div class="account-go">
-            <button type="submit" class="pill solid" disabled={busy || !password || (keyAsked && !key.trim())}>
+            <button type="submit" class="pill solid" disabled={busy}>
               {busy ? (props.switching ? 'Switching…' : 'Making…') : go}
             </button>
             {!props.switching && (

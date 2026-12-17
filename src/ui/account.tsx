@@ -23,6 +23,18 @@ export const NO_AUTOFILL = {
 
 export const ACCOUNT_PAGE = 'https://account.cristianbagrin.com'
 
+/**
+ * A form that asks only for a password carries the account's email in a hidden username field. Without one, a
+ * password manager can't tell which login the password belongs to, so it neither fills it nor saves a change.
+ */
+export function WhoField(props: { email?: string | null }) {
+  return <input type="email" name="username" autocomplete="username" value={props.email ?? ''} readOnly hidden tabIndex={-1} aria-hidden="true" />
+}
+
+/** A field's value as the browser has it. Autofill can fill a field without an input event (Chrome on page load), so
+ *  forms read their fields on submit instead of trusting state, and never disable Sign in for "empty" fields. */
+export const fieldValue = (form: HTMLFormElement, name: string) => (form.elements.namedItem(name) as HTMLInputElement | null)?.value ?? ''
+
 type Ask = 'account-password' | 'old-password' | 'recovery' | 'old-recovery'
 
 /**
@@ -64,7 +76,14 @@ export function AccountForm(props: { signInOnly?: boolean; email?: string; onDon
   async function submit(e: Event) {
     e.preventDefault()
     if (busy) return
+    const form = e.currentTarget as HTMLFormElement
+    const email = fieldValue(form, 'email')
+    const password = fieldValue(form, 'password')
+    const repeat = fieldValue(form, 'password-repeat')
+    setEmail(email)
+    setPassword(password)
     if (!validEmail(email)) return fail('That email doesn’t look right')
+    if (!password) return fail('Enter your password')
     if (creating && password.length < MIN_PASSWORD) return fail(`Use at least ${MIN_PASSWORD} characters for the password`)
     if (creating && repeat !== password) return fail('The passwords don’t match')
     setBusy(true)
@@ -77,6 +96,7 @@ export function AccountForm(props: { signInOnly?: boolean; email?: string; onDon
     return (
       <Followup
         ask={ask}
+        email={props.email ?? email}
         onAnswer={async (answer) => {
           const step =
             ask === 'account-password'
@@ -140,7 +160,7 @@ export function AccountForm(props: { signInOnly?: boolean; email?: string; onDon
         />
       )}
       <div class="account-go">
-        <button type="submit" class={props.signInOnly ? 'btn block' : 'pill solid'} disabled={busy || !email.trim() || !password || (creating && !repeat)}>
+        <button type="submit" class={props.signInOnly ? 'btn block' : 'pill solid'} disabled={busy}>
           {busy ? (creating ? 'Creating…' : 'Signing in…') : creating ? 'Create account' : 'Sign in'}
         </button>
         {!creating && (
@@ -178,7 +198,7 @@ const ASK: Record<Ask, { line: string; label: string; go: string }> = {
 }
 
 /** The one more thing a sign-in needs. */
-function Followup(props: { ask: Ask; onAnswer: (answer: string | null) => Promise<void>; onBack: () => void }) {
+function Followup(props: { ask: Ask; email: string; onAnswer: (answer: string | null) => Promise<void>; onBack: () => void }) {
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
   const [lost, setLost] = useState(false)
@@ -200,9 +220,13 @@ function Followup(props: { ask: Ask; onAnswer: (answer: string | null) => Promis
       noValidate
       onSubmit={(e) => {
         e.preventDefault()
-        if (value.trim()) void answer(value)
+        const v = fieldValue(e.currentTarget, key ? 'recovery-key' : 'password')
+        setValue(v)
+        if (v.trim()) void answer(v)
+        else field.current?.focus()
       }}
     >
+      {!key && <WhoField email={props.email} />}
       <p class="account-ask">{a.line}</p>
       {key ? (
         <input
@@ -230,7 +254,7 @@ function Followup(props: { ask: Ask; onAnswer: (answer: string | null) => Promis
         />
       )}
       <div class="account-go">
-        <button type="submit" class="pill solid" disabled={busy || !value.trim()}>
+        <button type="submit" class="pill solid" disabled={busy}>
           {busy ? (key ? 'Unlocking…' : 'Signing in…') : a.go}
         </button>
         <button type="button" class="pill sm" onClick={props.onBack} disabled={busy}>
