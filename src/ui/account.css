@@ -159,6 +159,19 @@
   font-size: 14px;
   line-height: 1.45;
 }
+.made-by {
+  margin: 32px 0 8px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+.foot .made-by {
+  margin: 16px 0 0;
+}
+.made-by a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
 .sync-note + .account {
   margin-top: 12px;
 }

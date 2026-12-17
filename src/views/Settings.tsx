@@ -135,6 +135,13 @@ export function Settings(props: { onAccounts: () => void; onBack: () => void }) 
           </button>
         </div>
       </Section>
+
+      <p class="made-by">
+        Made by{' '}
+        <a href="https://cristianbagrin.com/" target="_blank" rel="noopener">
+          Chris
+        </a>
+      </p>
     </div>
   )
 }
