@@ -26,7 +26,7 @@ export function Onboarding(props: { onDone: () => void }) {
 
   if (step === 'welcome') {
     return (
-      <div class="welcome">
+      <main class="welcome">
         <h1>
           Money
           <br />
@@ -72,13 +72,13 @@ export function Onboarding(props: { onDone: () => void }) {
             </a>
           </p>
         </div>
-      </div>
+      </main>
     )
   }
 
   if (step === 'join') {
     return (
-      <div class="welcome">
+      <main class="welcome">
         <h1 style={{ fontSize: '34px' }}>Sign in</h1>
         <div style={{ marginTop: '24px' }}>
           <AccountForm
@@ -96,7 +96,7 @@ export function Onboarding(props: { onDone: () => void }) {
             Back
           </button>
         </div>
-      </div>
+      </main>
     )
   }
 
@@ -133,7 +133,7 @@ export function Onboarding(props: { onDone: () => void }) {
   }
 
   return (
-    <div class="welcome" style={{ paddingTop: 'calc(env(safe-area-inset-top) + 28px)' }}>
+    <main class="welcome" style={{ paddingTop: 'calc(env(safe-area-inset-top) + 28px)' }}>
       <h1 style={{ fontSize: '34px' }}>Your money</h1>
 
       <div style={{ marginTop: '22px' }}>
@@ -195,6 +195,6 @@ export function Onboarding(props: { onDone: () => void }) {
           {busy ? 'Setting up…' : 'Start planning'}
         </button>
       </div>
-    </div>
+    </main>
   )
 }
