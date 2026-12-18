@@ -50,8 +50,35 @@
   /* the two roundnesses: small things (fields, chips, rows) and big ones (cards, sheets); pills are fully round */
   --r-sm: 10px;
   --r-lg: 18px;
-  --ease: cubic-bezier(0.2, 0.9, 0.25, 1);
+  /* Motion: the one set of times and curves, shared with Chinese Brain (its src/shared/motion.css).
+     A press goes down at --dur-tap; hover and anything leaving --dur-fast; popovers and menus --dur; a view --dur-slow;
+     sheets --dur-sheet on --sheet. Springs are real springs (damping, response) written as linear():
+     --spring-soft (no bounce) for things moving into place, --spring (a little give) for a release a press caused. */
+  --dur-tap: 80ms;
+  --dur-fast: 140ms;
+  --dur: 220ms;
+  --dur-slow: 360ms;
+  --dur-sheet: 460ms;
+  --dur-spring: 500ms;
+  --dur-pop: 880ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1); /* arriving: fast, then settling */
+  --ease-in: cubic-bezier(0.45, 0, 0.85, 0.35); /* leaving: gathering speed */
+  --ease-io: cubic-bezier(0.65, 0, 0.35, 1); /* from one resting place to another */
+  --sheet: cubic-bezier(0.32, 0.72, 0, 1); /* sheets and panes (iOS's curve) */
+  /* damping 1, response 0.35s */
+  --spring-soft: linear(0, 0.0054 1.25%, 0.0201 2.5%, 0.0474 4%, 0.0824 5.5%, 0.1596 8.25%, 0.3629 14.75%, 0.4591 18%, 0.5526 21.5%, 0.6287 24.75%, 0.6943 28%, 0.7539 31.5%, 0.8064 35.25%, 0.8486 39%, 0.8881 43.5%, 0.9207 48.5%, 0.9461 54%, 0.9656 60.25%, 0.9789 67%, 0.9884 75%, 1);
+  /* damping 0.7, response 0.35s */
+  --spring: linear(0, 0.0064 1.25%, 0.0292 2.75%, 0.0651 4.25%, 0.1113 5.75%, 0.165 7.25%, 0.224 8.75%, 0.4774 14.75%, 0.5875 17.5%, 0.6955 20.5%, 0.781 23.25%, 0.8527 26%, 0.9109 28.75%, 0.96 31.75%, 0.9957 34.75%, 1.0185 37.5%, 1.0334 40.25%, 1.0429 43.5%, 1.046 47%, 1.0418 52.25%, 1.015 67%, 1.0042 75.75%, 0.9984 87.75%, 1);
+  /* damping 0.5, response 0.45s: only for a celebration */
+  --spring-pop: linear(0, 0.0072 1%, 0.0347 2.25%, 0.0793 3.5%, 0.1377 4.75%, 0.2066 6%, 0.2829 7.25%, 0.597 12%, 0.7223 14%, 0.835 16%, 0.932 18%, 1.0114 20%, 1.073 22%, 1.1172 24%, 1.1481 26.25%, 1.1589 27.75%, 1.1629 29.25%, 1.1613 30.75%, 1.1535 32.5%, 1.1296 35.5%, 1.0505 43%, 1.0169 46.75%, 0.9916 50.75%, 0.9772 55%, 0.9747 61.75%, 0.9962 75.5%, 1.003 82.75%, 1.004 91.75%, 1);
   color-scheme: light;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --spring-soft: var(--ease);
+    --spring: var(--ease);
+    --spring-pop: var(--ease);
+  }
 }
 
 * {
@@ -1788,6 +1815,13 @@ textarea:focus {
     border-right: 1px solid var(--rule);
   }
   .brand {
+    display: block;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: left;
+    font-family: inherit;
+    transition: scale var(--dur-spring) var(--spring);
     font-variation-settings: var(--vs-hand);
     font-size: 21px;
     font-weight: 760;
@@ -1809,6 +1843,21 @@ textarea:focus {
   }
   .rail .tab:hover {
     background: var(--sunk);
+  }
+  .brand:active {
+    scale: 0.97;
+    transition-duration: var(--dur-tap);
+  }
+  .rail .tab-settings {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    color: var(--ink-2);
+  }
+  .rail .tab-settings svg {
+    flex: none;
+    color: var(--ink-3);
   }
   .rail .tab[aria-current='page'] {
     background: var(--surface);
@@ -1866,8 +1915,7 @@ textarea:focus {
     bottom: 14px;
     --toast-dy: 14px;
   }
-  .pagehead .gear,
-  .settings-done {
+  .pagehead .gear {
     display: none;
   }
   /* the button follows the form instead of sitting at the bottom of a tall window */
