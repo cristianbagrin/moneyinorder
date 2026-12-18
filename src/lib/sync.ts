@@ -297,7 +297,13 @@ async function storeCfg() {
 /** Take the sync state as another tab may have stored it: turned off, turned on, or another budget joined. */
 async function follow() {
   const was = cfg
-  const saved = (await get('sync').catch(() => undefined)) as SyncConfig | null | undefined
+  // Couldn't read it (IndexedDB failing): this tab's own still holds. Read as "nothing stored", it would turn sync off.
+  let saved: SyncConfig | null | undefined
+  try {
+    saved = (await get('sync')) as SyncConfig | null | undefined
+  } catch {
+    return
+  }
   if (cfg !== was || (saved?.code === was?.code && epochOf(saved) === epochOf(was))) return
   if (!saved?.code) {
     cfg = null
@@ -510,7 +516,7 @@ function wire() {
     // Written with an older time (a repeating payment logged for earlier today, an edit another tab left behind):
     // the next change reaches back for it.
     if (since < Date.now() - OVERLAP && since < (cfg.from ?? Infinity)) cfg.from = since
-    void saveCfg()
+    void saveCfg().catch(() => {}) // IndexedDB failing: kept in memory, saved with the next sync
     schedule(1200)
     if (!was) notify()
   })
