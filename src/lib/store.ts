@@ -62,6 +62,15 @@ function stamp(): number {
   return lastStamp
 }
 
+/**
+ * A time every edit made here from now on is stamped after, even if the clock steps back (sync marks what it
+ * uploads with it: the records stamped after the mark are the ones still to send). `atLeast`: a mark taken earlier.
+ */
+export function clockMark(atLeast = 0): number {
+  lastStamp = Math.max(Date.now(), lastStamp, atLeast)
+  return lastStamp
+}
+
 export function getDB(): DB {
   return db
 }

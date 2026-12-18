@@ -13,7 +13,7 @@
 import { get, set, update } from 'idb-keyval'
 import { codeOf, dkOf, hex, openMoved, vaultKeys } from './keys'
 import { hasNews, merge } from './merge'
-import { dbEpoch, getDB, onLocalChange, persistNow, pullNow, replaceDB, swapDB } from './store'
+import { clockMark, dbEpoch, getDB, onLocalChange, persistNow, pullNow, replaceDB, swapDB } from './store'
 import { COLLECTIONS, emptyDB, type DB, type Rec } from './types'
 
 /** PBKDF2 rounds: about half a second on a phone, once per sign-in. */
@@ -21,6 +21,12 @@ const ROUNDS = 310_000
 export const MIN_PASSWORD = 8
 const OFFLINE = 'Offline. Changes will sync when you’re back'
 const UNREACHABLE = 'Couldn’t reach the sync server. Trying again shortly'
+const REFUSED = 'The sync server refused the change'
+const BUSY = 'Too many tries. Try again in a minute'
+const MOVED = 'This budget has moved. Sign in again in Settings → Sync'
+const LOCAL = 'Couldn’t save on this device. Trying again shortly'
+/** How long saving on this device may take before a sync gives up on it (and tries again later). */
+const LOCAL_TIMEOUT = 10_000
 /** Unsent changes older than this make the status `stale`. */
 const STALE_AFTER = 10 * 60 * 1000
 /** Fold the server's change log into a new snapshot once it holds this many changes. */
@@ -90,7 +96,29 @@ const listeners = new Set<() => void>()
 /** Tabs share one sync state: a tab that turns sync on or off or joins a budget tells the others. */
 const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('money-in-order/sync') : null
 
-class ServerError extends Error {}
+class ServerError extends Error {
+  constructor(readonly status: number) {
+    super(String(status))
+  }
+}
+/** The vault refuses writes (410) and no pull said where it went. */
+class MovedError extends Error {}
+/** Saving on this device (IndexedDB) didn't finish in time. */
+class LocalError extends Error {}
+
+/** A step on this device that may hang (IndexedDB): give up after a while, into the usual retry. */
+function local<T>(p: Promise<T>): Promise<T> {
+  let t: ReturnType<typeof setTimeout> | undefined
+  return Promise.race([p, new Promise<never>((_, reject) => (t = setTimeout(() => reject(new LocalError('timed out')), LOCAL_TIMEOUT)))]).finally(() =>
+    clearTimeout(t),
+  )
+}
+
+/** Syncs in a row that failed: each waits longer before the next try. */
+let failed = 0
+function backoff(): number {
+  return Math.min(10 * 60_000, 15_000 * 2 ** Math.min(failed++, 6))
+}
 
 export function syncStatus() {
   return {
@@ -282,16 +310,23 @@ async function follow() {
   if (cfg !== was) return
   cfg = saved
   keys = k
+  // Edits from now on must be stamped after the last upload's mark, even if the clock stepped back since.
+  clockMark(saved.mark)
   setState('idle')
 }
 
 async function syncOnce(): Promise<void> {
-  await follow()
+  // The sync state other tabs stored (if reading it fails or hangs, this tab's own still holds).
+  await local(follow()).catch(() => {})
   const c = cfg
   const k = keys
   // Sync only the budget this code belongs to: a tab still holding a replaced one waits until it has taken the new one.
   const gone = () => cfg !== c || epochOf(c) !== dbEpoch()
-  if (!c || !k || gone()) return
+  if (!c || !k || gone()) {
+    // Still naming a budget this device doesn't hold (joining it failed at startup, offline say): try again.
+    if (c && k && cfg === c && (await heal().catch(() => false))) again = true
+    return
+  }
   if (!navigator.onLine) {
     setState('offline', OFFLINE)
     return
@@ -299,6 +334,8 @@ async function syncOnce(): Promise<void> {
   setState('syncing')
   try {
     let done = false
+    /** the vault refused a write as moved (410): the next pull must say where, or this budget can't sync here */
+    let refused = false
     for (let attempt = 0; attempt < 4 && !done; attempt++) {
       const res = await pullVault(k.id, c)
       if (gone()) return // turned off or budget swapped meanwhile
@@ -307,11 +344,11 @@ async function syncOnce(): Promise<void> {
         const remote = await openReply(reply, k.key)
         if (gone()) return
         if (remote) {
-          const local = getDB()
-          if (hasNews(local, remote)) {
-            replaceDB(merge(local, remote))
+          const here = getDB()
+          if (hasNews(here, remote)) {
+            replaceDB(merge(here, remote))
             // Only remember the new revision once its data is saved on this device.
-            await persistNow()
+            await local(persistNow())
             if (gone()) return
           }
           // Holding all the server has, with nothing waiting here: if the server still lacks something, send everything.
@@ -338,21 +375,24 @@ async function syncOnce(): Promise<void> {
         c.full = true
         markDirty()
       } else {
-        throw new ServerError(String(res.status))
+        throw new ServerError(res.status)
       }
+      if (refused) throw new MovedError()
       if (!c.dirty) {
         done = true
         break
       }
-      // Edits from now on are left for the next upload. Take in other tabs' edits first, so the snapshot has them.
-      const mark = Date.now()
-      await pullNow()
+      // Edits from now on are left for the next upload (stamped after the mark by the store's clock, even if the
+      // clock steps back). Take in other tabs' edits first, so the snapshot has them.
+      const mark = clockMark()
+      await local(pullNow())
       if (gone()) return
       // Remember exactly what we upload: edits made while the upload is in flight must stay dirty.
       const snapshot = getDB()
       const changed = c.mark !== undefined && !c.full && c.rev ? changedSince(snapshot, Math.min(c.mark - OVERLAP, c.from ?? Infinity)) : null
       // A change that holds most of the budget (a restored backup), or a long log, is better sent as a new snapshot.
-      const whole = !changed || (c.seen?.length ?? 0) >= COMPACT_AT || (changed.n > 50 && changed.n * 2 > changed.total)
+      // Dirty with nothing written since the mark: something was missed (an edit stamped before it), so send everything.
+      const whole = !changed || !changed.n || (c.seen?.length ?? 0) >= COMPACT_AT || (changed.n > 50 && changed.n * 2 > changed.total)
       if (!whole && changed.n) {
         const post = await fetch(`/api/vault/${k.id}`, {
           method: 'POST',
@@ -361,23 +401,31 @@ async function syncOnce(): Promise<void> {
           signal: AbortSignal.timeout(30_000),
         })
         if (gone()) return
-        if (post.status === 410) continue // the vault moved: the next pull says where
+        if (post.status === 410) {
+          refused = true // the vault moved: the next pull says where
+          continue
+        }
         if (post.status === 404 || post.status === 409) {
           c.full = true // the snapshot is gone, or the log is full: send everything
           continue
         }
-        if (!post.ok) throw new ServerError(String(post.status))
+        if (!post.ok) throw new ServerError(post.status)
         c.seen = [...(c.seen ?? []), post.headers.get('X-Change') ?? '']
       } else if (whole) {
         const put = await fetch(`/api/vault/${k.id}`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'text/plain', 'X-Base-Rev': c.rev ?? 'new', 'X-Covers': (c.seen ?? []).join(',') },
+          // 'new': there is no snapshot yet; 'none': one with no revision (written before revisions were kept).
+          headers: { 'Content-Type': 'text/plain', 'X-Base-Rev': c.rev === null ? 'new' : c.rev || 'none', 'X-Covers': (c.seen ?? []).join(',') },
           body: await seal(snapshot, k.key),
           signal: AbortSignal.timeout(30_000),
         })
         if (gone()) return
-        if (put.status === 412 || put.status === 410) continue // someone else wrote first (or it moved): pull, merge, try again
-        if (!put.ok) throw new ServerError(String(put.status))
+        if (put.status === 410) {
+          refused = true // the vault moved: the next pull says where
+          continue
+        }
+        if (put.status === 412) continue // someone else wrote first: pull, merge, try again
+        if (!put.ok) throw new ServerError(put.status)
         c.rev = put.headers.get('X-Rev')
         c.seen = []
         delete c.full
@@ -392,18 +440,38 @@ async function syncOnce(): Promise<void> {
         again = true
       }
     }
-    if (done) c.last = Date.now()
-    else schedule(5000) // other devices kept writing first: try again in a moment
-    await saveCfg()
+    if (refused && !done) throw new MovedError()
+    if (done) {
+      c.last = Date.now()
+      failed = 0
+    } else schedule(Math.min(5000 * 2 ** failed++, 10 * 60_000)) // other devices kept writing first: try again in a moment
+    await local(saveCfg())
     if (cfg === c) setState('idle')
   } catch (e) {
     if (gone()) return
-    await saveCfg().catch(() => {})
+    await local(saveCfg()).catch(() => {})
     if (cfg !== c) return
     if (!navigator.onLine) return setState('offline', OFFLINE)
+    const status = e instanceof ServerError ? e.status : 0
+    const busy = status === 429
+    const refusedNow = status >= 400 && status < 500 && status !== 408 && !busy
     const reach = e instanceof ServerError || e instanceof TypeError || (e instanceof DOMException && e.name === 'TimeoutError')
-    setState('error', reach ? UNREACHABLE : 'Couldn’t sync. Trying again shortly')
-    schedule(15_000)
+    setState(
+      'error',
+      e instanceof MovedError
+        ? MOVED
+        : e instanceof LocalError
+          ? LOCAL
+          : busy
+            ? BUSY
+            : refusedNow
+              ? REFUSED
+              : reach
+                ? UNREACHABLE
+                : 'Couldn’t sync. Trying again shortly',
+    )
+    // Too many tries: wait at least the minute the message promises.
+    schedule(busy ? Math.max(60_000, backoff()) : backoff())
   }
 }
 
@@ -414,11 +482,14 @@ export function syncNow(): Promise<void> {
     return running
   }
   running = (async () => {
-    do {
-      again = false
-      await syncOnce()
-    } while (again)
-    running = null
+    try {
+      do {
+        again = false
+        await syncOnce()
+      } while (again)
+    } finally {
+      running = null
+    }
   })()
   return running
 }
@@ -455,10 +526,29 @@ function wire() {
   }, 60_000)
 }
 
+/**
+ * The sync state names a budget this device doesn't hold: the app was closed after a budget was joined and before
+ * it was stored (or its write failed). Unless another tab is storing it right now, join it again.
+ */
+async function heal(): Promise<boolean> {
+  const c = cfg
+  const k = keys
+  if (!c || !k || c.epoch === undefined || c.epoch === dbEpoch()) return false
+  await new Promise((r) => setTimeout(r, 2000))
+  await local(pullNow()).catch(() => {})
+  if (cfg !== c || c.epoch === dbEpoch()) return false
+  const res = await pullVault(k.id).catch(() => null)
+  if (cfg !== c || c.epoch === dbEpoch() || res?.status !== 200) return false
+  const reply = (await res.json()) as VaultReply
+  if (cfg !== c || c.epoch === dbEpoch()) return false
+  await adopt(c.code, c.email, reply, { token: c.token, ring: c.ring, pending: c.pending, mk: c.mk, replaced: c.replaced })
+  return true
+}
+
 /** Resume syncing at startup. Resolves after the first sync (at once when sync is off). */
 export async function initSync(opts: { dirty?: boolean } = {}) {
   wire()
-  await follow()
+  await local(follow()).catch(() => {})
   if (!cfg) return
   // Changes recovered after an interrupted save may not have been uploaded yet.
   if (opts.dirty) {
@@ -498,14 +588,16 @@ async function moveTo(c: SyncConfig, dk: Uint8Array) {
 /** Take the budget stored under a secret as it is: this device's own data is replaced, so two budgets never get mixed. */
 export async function adopt(code: string, email: string | undefined, reply: VaultReply, extra: Pick<SyncConfig, 'token' | 'ring' | 'pending' | 'mk' | 'replaced'> = {}) {
   const k = await derive(code)
-  const mark = Date.now()
   const remote = (await openReply(reply, k.key)) ?? emptyDB()
   // A different budget, not a merge: other tabs drop the old one instead of merging it back in.
   swapDB(remote)
+  const mark = clockMark()
+  // The budget is stored before the sync state that names it: a sync state naming a budget this device doesn't
+  // hold never syncs (see heal).
+  await local(persistNow()).catch(() => {})
   cfg = { code, email, ...extra, rev: reply.rev, seen: reply.changes, mark, dirty: false, last: Date.now(), epoch: dbEpoch() }
   keys = k
   await storeCfg()
-  await persistNow()
   wire()
   setState('idle')
 }
