@@ -35,41 +35,36 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await day(1);
   await p.getByText('Set up my budget').click();
   await wait(800);
+  // dollars only (the app guesses them from New York's time zone); double-tap makes them the plan's currency
   await p.locator('button').filter({ hasText: /^USD$/ }).first().dblclick();
-  for (const c of ['TWD', 'EUR', 'PLN']) {
-    const pill = p.locator('button').filter({ hasText: new RegExp('^' + c + '$') }).first();
-    if (await pill.count()) { await pill.click(); await wait(250); }
-  }
-  const have = p.locator('input[placeholder="0"]');
-  await have.nth(0).fill('350');
-  await have.nth(1).fill('4650');
+  const have = p.locator('input[placeholder="0"]'); // the bank, then cash
+  await have.nth(0).fill('4650');
+  await have.nth(1).fill('350');
   await p.getByText('Start planning').click();
   await wait(1500);
 
-  // the sample month's names: everyday ones, nobody's own
-  const rename = async (from, to) => {
-    const el = p.getByText(from, { exact: true }).first();
-    if (!(await el.count())) return;
-    await el.click(); await wait(250);
-    const f = p.locator(':focus'); await f.fill(to); await f.press('Enter'); await wait(250);
-  };
-  await rename('BJJ / gym', 'Gym');
-  await rename('Business', 'Subscriptions');
-  await rename('Google Workspace', 'music, cloud storage');
-  await rename('NAWA (hold)', 'Gifts');
-  const plan = [900, 40, 60, 25, 300, 600, 150, 1500, 800, 625];
-  const rows = p.locator('input');
-  for (let i = 0; i < plan.length; i++) { await rows.nth(i).fill(String(plan[i])); await rows.nth(i).press('Tab'); await wait(150); }
+  // the month's plan, by the app's starter categories; whatever is left goes to the last one, so the month reaches zero
+  const plan = { Living: 900, Home: 1400, Phone: 40, Subscriptions: 25, Purchases: 300, Trips: 600, Other: 150, Emergency: 600 };
+  const fields = p.locator('input[aria-label^="Assigned to "]');
+  const n = await fields.count();
+  let given = 0;
+  for (let i = 0; i < n; i++) {
+    const name = (await fields.nth(i).getAttribute('aria-label')).slice('Assigned to '.length);
+    const amount = i === n - 1 ? 5000 - given : plan[name] ?? 0;
+    given += amount;
+    await fields.nth(i).fill(String(amount)); await fields.nth(i).press('Tab'); await wait(150);
+  }
   await p.mouse.click(5, 5);
   await wait(4500); // confetti when the month reaches zero
 
   // a few weeks of spending, logged on Today the way it's meant to be: the amount, then where it went
   const spend = {
+    1: [['Home', 1400, 'rent']],
     2: [['Living', 23.4, 'groceries'], ['Living', 4.5, 'coffee']],
     4: [['Living', 38, 'dinner with Ana'], ['Subscriptions', 11.99, 'music']],
     6: [['Purchases', 64, 'running shoes'], ['Living', 9.8, 'lunch']],
-    9: [['Living', 52.3, 'groceries'], ['Phone', 40, 'phone bill'], ['Gym', 60, 'membership']],
-    12: [['Living', 27, 'brunch'], ['Gifts', 45, 'book for Dad'], ['Living', 15, 'taxi']],
+    9: [['Living', 52.3, 'groceries'], ['Phone', 40, 'phone bill'], ['Other', 60, 'gym']],
+    12: [['Living', 27, 'brunch'], ['Other', 45, 'book for Dad'], ['Living', 15, 'taxi']],
     14: [['Trips', 212, 'train tickets'], ['Living', 31.6, 'groceries']],
     16: [['Living', 6, 'coffee'], ['Purchases', 19, 'phone case']],
     17: [['Living', 4.5, 'coffee'], ['Living', 12.8, 'lunch']],
