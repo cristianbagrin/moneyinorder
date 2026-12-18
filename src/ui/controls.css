@@ -1,0 +1,90 @@
+/* ---------------------------------------------------------------- the one switch: pen blue when on */
+.switch {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 46px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--rule-strong);
+  overflow: hidden;
+  transition: background var(--dur) var(--ease);
+}
+.switch i {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgba(21, 36, 44, 0.18);
+  transition:
+    transform var(--dur-spring) var(--spring),
+    width var(--dur-fast) var(--ease);
+}
+.switch[aria-checked='true'] {
+  background: var(--pen);
+}
+.switch[aria-checked='true'] i {
+  transform: translateX(18px);
+}
+/* pressed, the knob stretches toward where it will go */
+.switch:active i {
+  width: 26px;
+  transition-duration: var(--dur-tap);
+}
+.switch[aria-checked='true']:active i {
+  transform: translateX(14px);
+}
+.switch:disabled {
+  opacity: 0.5;
+}
+
+/* ---------------------------------------------------------------- the one segmented control */
+.seg {
+  flex: none;
+  display: inline-flex;
+  gap: 2px;
+  max-width: 100%;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--sunk);
+}
+.seg button {
+  flex: 1 0 auto;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  font-size: 14px;
+  font-weight: 560;
+  line-height: 30px;
+  color: var(--ink-3);
+  font-variation-settings: var(--vs-column);
+  white-space: nowrap;
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease),
+    scale var(--dur-spring) var(--spring);
+}
+.seg button:active {
+  scale: 0.95;
+  transition-duration: var(--dur-tap);
+}
+.seg button[aria-checked='true'] {
+  background: var(--surface);
+  color: var(--pen);
+  box-shadow:
+    0 0 0 1px var(--rule),
+    0 1px 2px rgba(21, 36, 44, 0.08);
+}
+@media (hover: hover) and (pointer: fine) {
+  .seg button:hover:not([aria-checked='true']) {
+    color: var(--ink);
+  }
+}

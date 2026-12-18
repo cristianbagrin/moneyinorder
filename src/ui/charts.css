@@ -107,7 +107,7 @@
   font-size: 11px;
   line-height: 1.25;
   color: var(--ink-2, #57646b);
-  animation: ch-tip-in 0.12s ease-out;
+  animation: ch-tip-in var(--dur-fast) var(--ease);
 }
 .ch-tip-title {
   font-variation-settings: var(--vs-print, normal);
@@ -168,7 +168,7 @@
 }
 .ch-slice {
   cursor: pointer;
-  transition: opacity 0.15s ease-out;
+  transition: opacity var(--dur-fast) var(--ease);
 }
 /* the 2px gap between slices is the card's own surface */
 .ch-slice.gap {
@@ -182,7 +182,7 @@
 }
 .ch-callout {
   cursor: pointer;
-  transition: opacity 0.15s ease-out;
+  transition: opacity var(--dur-fast) var(--ease);
 }
 .ch-leader {
   fill: none;
@@ -229,12 +229,12 @@
 /* ---- motion */
 
 .ch-grow {
-  animation: ch-grow 0.7s var(--ease, cubic-bezier(0.2, 0.9, 0.25, 1)) both;
+  animation: ch-grow calc(2 * var(--dur-slow)) var(--ease) both;
 }
 .ch-spin {
   transform-box: fill-box;
   transform-origin: center;
-  animation: ch-spin 0.6s var(--ease, cubic-bezier(0.2, 0.9, 0.25, 1)) both;
+  animation: ch-spin var(--dur-sheet) var(--ease) both;
 }
 @keyframes ch-grow {
   from {
@@ -251,15 +251,15 @@
 .ch-draw {
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  animation: ch-draw 0.9s var(--ease, cubic-bezier(0.2, 0.9, 0.25, 1)) 0.05s forwards;
+  animation: ch-draw calc(2 * var(--dur-slow)) var(--ease) var(--dur-tap) forwards;
 }
 .ch-fade {
-  animation: ch-fade 0.6s ease-out both;
+  animation: ch-fade var(--dur-sheet) var(--ease) both;
 }
 .ch-pop {
   transform-box: fill-box;
   transform-origin: center;
-  animation: ch-pop 0.4s cubic-bezier(0.3, 1.5, 0.5, 1) 0.75s both;
+  animation: ch-pop var(--dur-spring) var(--spring) calc(2 * var(--dur-slow)) both;
 }
 
 @keyframes ch-draw {
