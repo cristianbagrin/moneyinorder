@@ -35,6 +35,7 @@ export type Fail = { ok: false; status: number; code: string; message: string }
 export type Ok<T> = { ok: true } & T
 
 const UNREACHABLE: Fail = { ok: false, status: 0, code: 'network', message: 'Couldn’t reach the account service. Check your connection and try again' }
+export const TOO_MANY = 'Too many tries. Try again in a minute'
 
 async function call<T>(path: string, body?: unknown, token?: string): Promise<Ok<T> | Fail> {
   let res: Response
@@ -55,6 +56,8 @@ async function call<T>(path: string, body?: unknown, token?: string): Promise<Ok
   } catch {
     // an empty or broken answer
   }
+  // Signing in too often: the account service slows it down. Not a connection problem.
+  if (res.status === 429) return { ok: false, status: 429, code: 'rate_limited', message: TOO_MANY }
   if (!res.ok) {
     const message = typeof data.error === 'string' ? data.error.replace(/\.$/, '') : 'Something went wrong. Try again in a moment'
     return { ok: false, status: res.status, code: typeof data.code === 'string' ? data.code : 'server', message }
@@ -69,13 +72,28 @@ export const signup = (email: string, password: string) => call<Session>('signup
 export const logout = (token: string) => call<object>('logout', {}, token)
 
 type Item = { k: string; v: unknown; t: number; s?: number }
-type SyncReply = { changes?: Item[]; rejected?: string[] }
+type SyncReply = { changes?: Item[]; rejected?: string[]; seq?: number; more?: boolean }
 
-/** An item of `app` as the account holds it: its value, and the `s` a write over it must name. */
+/** At most this many pages of an app's items: far more than an app keeps, and a stop if the service loops. */
+const MAX_PAGES = 50
+
+/**
+ * An item of `app` as the account holds it: its value, and the `s` a write over it must name. An app with many
+ * items comes in pages (`more`): each next one starts after the last change seen.
+ */
 async function readItem(token: string, app: string, k: string): Promise<Ok<{ v: unknown; s: number; t: number }> | Fail> {
-  const r = await call<SyncReply>('sync', { app, since: 0, changes: [] }, token)
-  if (!r.ok) return r
-  const item = (r.changes ?? []).find((c) => c.k === k)
+  let since = 0
+  let item: Item | undefined
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const r = await call<SyncReply>('sync', { app, since, changes: [] }, token)
+    if (!r.ok) return r
+    const changes = r.changes ?? []
+    for (const c of changes) if (c.k === k && (!item || (c.s ?? 0) >= (item.s ?? 0))) item = c
+    const last = Math.max(since, ...changes.map((c) => c.s ?? 0))
+    // No next page, or one that wouldn't move on: what was read is all there is.
+    if (!r.more || last <= since) break
+    since = last
+  }
   return { ok: true, v: item?.v ?? null, s: item?.s ?? 0, t: item?.t ?? 0 }
 }
 
