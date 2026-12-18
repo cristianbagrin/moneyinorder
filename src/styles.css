@@ -699,6 +699,13 @@ textarea:focus {
   top: calc(env(safe-area-inset-top) + 8px);
   bottom: auto;
 }
+/* first run: no tab bar, and the page's own button sits at the bottom, so the toast comes from the top */
+body:has(.welcome) .toast {
+  --toast-dy: -14px;
+  left: 50%;
+  top: calc(env(safe-area-inset-top) + 10px);
+  bottom: auto;
+}
 @keyframes toast-in {
   from {
     transform: translate(-50%, var(--toast-dy)) scale(0.96);
