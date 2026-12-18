@@ -45,7 +45,11 @@ export function calcPress(value: string, caret: number, key: string, decimals: n
 
   if (key === 'back') {
     if (!before) return null
-    before = before.trimEnd().slice(0, -1).trimEnd()
+    const gone = before.trimEnd().slice(-1)
+    const left = before.trimEnd().slice(0, -1).trimEnd()
+    // Taking out the operator between two numbers would join them ("12.5+|50" -> "12.550"): do nothing.
+    if (isOp(gone) && /[\d.]$/.test(left) && /^[\d.]/.test(after.trimStart())) return null
+    before = left
   } else if (isOp(key)) {
     if (!before.trim()) {
       // In front only a sign makes sense.
