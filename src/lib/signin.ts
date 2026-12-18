@@ -41,15 +41,31 @@ export type Step =
   /** the password doesn't open the keys and this device doesn't hold them; `old`: Money in Order's own key from before */
   | { kind: 'recovery'; old?: boolean }
   | { kind: 'cancelled' }
-  /** something to tell the person: a wrong password, a lock, no connection */
-  | { kind: 'fail'; message: string }
+  /**
+   * something to tell the person: a wrong password, a lock, no connection. `confirm: 'new-password'`: this device
+   * is still signed in to an old Money in Order account, and the password typed opens neither that account nor a
+   * shared one. It may be a typo, or a new password for the shared account: only `withNewPassword`, with the
+   * password typed again, makes it the account's.
+   */
+  | { kind: 'fail'; message: string; confirm?: 'new-password' }
+
+/**
+ * Why `replace` is asked (it answers whether to go on):
+ *   - undefined: the account's budget replaces the one on this device.
+ *   - 'unrelated': this device is still on an old Money in Order account, and the account's budget is another one
+ *     (started without the old budget). The account's budget replaces this device's; the old one stays in the old
+ *     account's vault, with everything this device had (saved there first).
+ *   - 'empty': the account has a key for a budget but no budget uploaded: this device's budget becomes it.
+ */
+export type ReplaceWhy = 'unrelated' | 'empty'
+export type Replace = (why?: ReplaceWhy) => boolean
 
 interface Ctx {
   email: string
   /** the shared account's password, as just checked by a successful sign-in */
   password: string
   token: string
-  replace: () => boolean
+  replace: Replace
   /** a password typed that may be the old Money in Order account's */
   oldPassword?: string
   /** the person chose to go on without the old account's budget */
@@ -62,7 +78,7 @@ interface Ctx {
 
 let ctx: Ctx | null = null
 /** An unfinished sign-in waiting on `step`'s answer. */
-let started: { email: string; password: string; replace: () => boolean } | null = null
+let started: { email: string; password: string; replace: Replace } | null = null
 
 const fail = (message: string): Step => ({ kind: 'fail', message })
 const WRONG = 'That email and password don’t match'
@@ -70,6 +86,7 @@ const OFFLINE = 'Couldn’t reach the server. Check your connection and try agai
 const CHANGED = 'Your account changed on another device just now. Sign in again'
 const NOT_A_KEY = 'That doesn’t look like a recovery key. It has 26 letters and digits'
 const WRONG_KEY = 'That recovery key doesn’t open this account'
+const TOO_MANY = A.TOO_MANY
 
 class Stop extends Error {
   constructor(readonly step: Step) {
@@ -79,7 +96,18 @@ class Stop extends Error {
 
 function failed(r: A.Fail): Step {
   if (r.code === 'wrong') return fail(WRONG)
+  if (r.status === 429) return fail(TOO_MANY)
   return fail(r.message)
+}
+
+/** A request to Money in Order's own server, with a time limit. */
+const api = (url: string, init: RequestInit = {}) => fetch(url, { cache: 'no-store', ...init, signal: AbortSignal.timeout(30_000) })
+
+/** A reply from Money in Order's server that is an answer (not too many tries, nor a server failure). */
+function answered(res: Response): Response {
+  if (res.status === 429) throw new Stop(fail(TOO_MANY))
+  if (res.status >= 500) throw new Stop(fail(OFFLINE))
+  return res
 }
 
 /** Forget an unfinished sign-in (the person went back). */
@@ -103,7 +131,7 @@ async function guard(run: () => Promise<Step>): Promise<Step> {
  * Sign in (or, with `create`, make the account) and start syncing. `replace` is asked before an account's budget
  * replaces the one on this device.
  */
-export async function signIn(email: string, password: string, opts: { create?: boolean; replace?: () => boolean } = {}): Promise<Step> {
+export async function signIn(email: string, password: string, opts: { create?: boolean; replace?: Replace } = {}): Promise<Step> {
   email = S.normalizeEmail(email)
   const replace = opts.replace ?? (() => true)
   ctx = null
@@ -114,14 +142,33 @@ export async function signIn(email: string, password: string, opts: { create?: b
       if (opts.create && auth.code === 'exists') return { kind: 'exists' }
       if (auth.code !== 'wrong') return failed(auth)
       // Maybe an old Money in Order account with this password, and no shared account (or one with another password).
-      const old = await oldAccount(email, password)
-      if (!old.vault) return fail(WRONG)
+      // Only the password typed counts here: on a device still signed in to the old account, a typo must not
+      // become the shared account's password just because this device opens the old budget anyway.
+      const old = await oldAccount(email, password, false)
+      if (!old.vault) return (await holdsOld(email)) ? { kind: 'fail', message: WRONG, confirm: 'new-password' } : fail(WRONG)
       const made = await A.signup(email, password)
       if (!made.ok) return made.code === 'exists' ? { kind: 'account-password' } : failed(made)
       ctx = { email, password, token: made.token, replace, keys: [] }
       return afterAuth()
     }
     ctx = { email, password, token: auth.token, replace, keys: [] }
+    return afterAuth()
+  })
+}
+
+/**
+ * The password of a sign-in that asked `confirm: 'new-password'`, typed again: it becomes the shared account's
+ * password, and this device's old budget moves over.
+ */
+export async function withNewPassword(password: string): Promise<Step> {
+  const s = started
+  if (!s) return fail('Start again')
+  if (password !== s.password) return fail('The passwords don’t match')
+  return guard(async () => {
+    const made = await A.signup(s.email, password)
+    // A shared account exists after all: the password was just wrong.
+    if (!made.ok) return made.code === 'exists' ? fail(WRONG) : failed(made)
+    ctx = { email: s.email, password, token: made.token, replace: s.replace, keys: [] }
     return afterAuth()
   })
 }
@@ -355,35 +402,151 @@ async function joinBudget(k: Keys): Promise<Step> {
   const code = K.codeOf(k.dk)
   const extra = kept(k, c.token)
   const held = S.syncConfig()
-  ctx = null
-  started = null
   if (held?.code === code) {
+    ctx = null
+    started = null
     await S.updateAccount({ ...extra, email: c.email })
     void S.syncNow()
     return done(k)
   }
-  // A device of the same account still on its old secret: the same budget, so its edits merge in.
+  let why: ReplaceWhy | undefined
   if (held?.email === c.email && !K.dkOf(held.code)) {
-    await S.enableSync(code, c.email, extra)
-    return done(k)
+    // A device of the same account still on its old secret: when its budget is the one that moved here, its edits
+    // merge in. Otherwise the account's budget is another one, and merging would mix two budgets.
+    if ((await oldLink(held.code, k.dk)) === 'moved') {
+      ctx = null
+      started = null
+      await S.enableSync(code, c.email, extra)
+      return done(k)
+    }
+    why = 'unrelated'
   }
-  const r = await S.join(code, c.email, c.replace, extra)
+  ctx = null
+  started = null
+  const r = await S.join(code, c.email, () => c.replace(why), extra)
   if (r === 'cancelled') return { kind: 'cancelled' }
   if (r === 'error') return fail(OFFLINE)
-  // A keyring without a vault (its first upload never finished): this device's budget fills it.
-  if (r === 'empty') await S.enableSync(code, c.email, extra)
+  // A keyring without a vault (its first upload never finished, on a version from before uploads came first): this
+  // device's budget fills it, if the person agrees.
+  if (r === 'empty') {
+    if (!c.replace('empty')) return { kind: 'cancelled' }
+    await S.enableSync(code, c.email, extra)
+  }
   return done(k)
 }
 
-/** A new data key for this device's budget: the first device of this account in Money in Order. */
+/**
+ * How the old account's vault of a device still on its old secret relates to the budget of `dk`: 'moved' when it
+ * moved there (a note pointing at `dk`, or a move that stopped before its note: then the note is written now, so
+ * the account's other old devices follow too). Otherwise 'other', once everything this device holds is saved in
+ * the old vault (or where it moved to), so that nothing is lost when the account's budget replaces it here.
+ */
+async function oldLink(secret: string, dk: Uint8Array): Promise<'moved' | 'other'> {
+  const oldKeys = await S.derive(secret)
+  const res = answered(await S.pullVault(oldKeys.id))
+  if (res.status !== 200 && res.status !== 404) throw new Stop(fail(OFFLINE))
+  const reply = res.status === 200 ? ((await res.json()) as S.VaultReply) : null
+  if (reply?.moved) {
+    const to = await K.openMoved(reply.moved, secret)
+    if (to && K.hex(to) === K.hex(dk)) return 'moved'
+    // Moved to a key the account doesn't hold: this device's edits go there.
+    if (to) await saveInto(await K.vaultKeys(to))
+    else await saveInto(oldKeys)
+    return 'other'
+  }
+  const remote = reply ? ((await S.openReply(reply, oldKeys.key)) ?? emptyDB()) : emptyDB()
+  if (hasNews(emptyDB(), remote) && (await vaultHolds(dk, [remote]))) {
+    const note = answered(await api(`/api/vault/${oldKeys.id}/moved`, { method: 'PUT', body: await K.sealMoved(dk, secret) }))
+    if (note.ok) return 'moved'
+    if (note.status !== 409) throw new Stop(fail(OFFLINE))
+    if (K.hex((await movedTo(oldKeys.id, secret)) ?? new Uint8Array()) === K.hex(dk)) return 'moved'
+    throw new Stop(fail(CHANGED))
+  }
+  await saveInto(oldKeys, reply)
+  return 'other'
+}
+
+/** Save everything this device holds into a vault, merged with what it has. */
+async function saveInto(keys: { id: string; key: CryptoKey }, reply?: S.VaultReply | null) {
+  if (reply === undefined) {
+    const res = answered(await S.pullVault(keys.id))
+    if (res.status !== 200 && res.status !== 404) throw new Stop(fail(OFFLINE))
+    reply = res.status === 200 ? ((await res.json()) as S.VaultReply) : null
+  }
+  const remote = reply ? await S.openReply(reply, keys.key) : null
+  const put = answered(
+    await api(`/api/vault/${keys.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'text/plain', 'X-Base-Rev': reply?.rev ?? 'new', 'X-Covers': (reply?.changes ?? []).join(',') },
+      body: await S.seal(remote ? merge(getDB(), remote) : getDB(), keys.key),
+    }),
+  )
+  // Written to meanwhile (or moved): start over from what is there now.
+  if (put.status === 412 || put.status === 410) throw new Stop(fail(CHANGED))
+  if (!put.ok) throw new Stop(fail(OFFLINE))
+}
+
+/** The data key an old vault's note points at. */
+async function movedTo(id: string, secret: string): Promise<Uint8Array | null> {
+  const res = answered(await api(`/api/vault/${id}/moved`))
+  return res.ok ? K.openMoved(await res.text(), secret) : null
+}
+
+/** Upload a budget as the first snapshot of a new data key's vault; a step when that failed. */
+async function uploadNew(dk: Uint8Array, data: DB): Promise<Step | null> {
+  const keys = await K.vaultKeys(dk)
+  const put = answered(
+    await api(`/api/vault/${keys.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'text/plain', 'X-Base-Rev': 'new' },
+      body: await S.seal(data, keys.key),
+    }),
+  )
+  return put.ok ? null : fail(OFFLINE)
+}
+
+/** Remove the vault of a data key no keyring holds (made here, then not used). */
+async function dropVault(dk: Uint8Array) {
+  const keys = await K.vaultKeys(dk)
+  await api(`/api/vault/${keys.id}`, { method: 'DELETE' }).catch(() => {})
+}
+
+/**
+ * Make `dk`, whose vault was just uploaded, this app's key in the account. Its vault goes again when that
+ * doesn't happen: a question for the person, a failure, or another device's key that got there first (returned,
+ * to join instead).
+ */
+async function claim(c: Ctx, dk: Uint8Array): Promise<Keys | Step> {
+  let k: Keys | Step | null
+  try {
+    k = await settle(c, { dk, created: Date.now() })
+  } catch (e) {
+    await dropVault(dk)
+    throw e
+  }
+  if (!k || isStep(k) || K.hex(k.dk) !== K.hex(dk)) await dropVault(dk)
+  return k ?? fail(OFFLINE)
+}
+
+/**
+ * A new data key for this device's budget: the first device of this account in Money in Order. The budget is
+ * uploaded and read back before the keyring names the key, so a device that finds the keyring always finds the
+ * budget too.
+ */
 async function create(): Promise<Step> {
   const c = ctx!
-  const fresh = { dk: K.newDataKey(), created: Date.now() }
-  const k = await settle(c, fresh)
+  const dk = K.newDataKey()
+  const data = getDB()
+  const up = await uploadNew(dk, data)
+  if (up) return up
+  if (!(await vaultHolds(dk, [data]))) {
+    await dropVault(dk)
+    return fail('Couldn’t upload your budget. Nothing changed. Try again')
+  }
+  const k = await claim(c, dk)
   if (isStep(k)) return k
-  if (!k) return fail(OFFLINE)
   // Another device made one at the same moment: use that one.
-  if (K.hex(k.dk) !== K.hex(fresh.dk)) return joinBudget(k)
+  if (K.hex(k.dk) !== K.hex(dk)) return joinBudget(k)
   ctx = null
   started = null
   await S.enableSync(K.codeOf(k.dk), c.email, kept(k, c.token))
@@ -400,27 +563,41 @@ interface Old {
   known: boolean
 }
 
-/** The old Money in Order account for this email: its budget if the password (or this device) opens it. */
-async function oldAccount(email: string, password: string): Promise<Old> {
-  const held = S.syncConfig()
-  const secrets = [...(held?.email === email && !K.dkOf(held.code) ? [held.code] : []), await S.legacySecret(email, password)]
+/**
+ * The old Money in Order account for this email: its budget if the password (or, with `held`, the secret this
+ * device holds) opens it.
+ */
+async function oldAccount(email: string, password: string, held = true): Promise<Old> {
+  const cfg = S.syncConfig()
+  const secrets = [...(held && cfg?.email === email && !K.dkOf(cfg.code) ? [cfg.code] : []), await S.legacySecret(email, password)]
   for (const secret of [...new Set(secrets)]) {
     const { id } = await S.derive(secret)
-    const res = await S.pullVault(id)
+    const res = answered(await S.pullVault(id))
     if (res.status === 200) return { vault: (await res.json()) as S.VaultReply, secret, known: true }
     if (res.status !== 404) throw new Stop(fail(OFFLINE))
   }
-  const known = await fetch(await S.legacyEmailUrl(email), { method: 'HEAD', cache: 'no-store' })
+  const known = answered(await api(await S.legacyEmailUrl(email), { method: 'HEAD' }))
   if (known.status !== 200 && known.status !== 404) throw new Stop(fail(OFFLINE))
   return { known: known.status === 200 }
+}
+
+/** This device is still signed in to the old Money in Order account of this email, and its vault is there. */
+async function holdsOld(email: string): Promise<boolean> {
+  const cfg = S.syncConfig()
+  if (cfg?.email !== email || K.dkOf(cfg.code)) return false
+  const res = answered(await S.pullVault((await S.derive(cfg.code)).id))
+  if (res.status !== 200 && res.status !== 404) throw new Stop(fail(OFFLINE))
+  return res.status === 200
 }
 
 /** Everything `have` holds is in `got` too. */
 const holds = (got: DB, have: DB) => !hasNews(got, have)
 
 /**
- * Move an old account's budget into a new vault under a new data key, verify it reads back whole, and only then
- * retire the old vault (a note next to it: the new key, for the old secret; the old data stays). Then the keyring.
+ * Move an old account's budget into a new vault under a new data key, verify it reads back whole, make the key
+ * this app's in the account, and only then retire the old vault (a note next to it: the new key, for the old
+ * secret; the old data stays). The note never points at a key the account doesn't hold: when another device's key
+ * got there first, the old vault stays as it is and this device joins that budget (asking first).
  * Every step can run again after an interruption: a vault that already moved gives back the key it moved to.
  */
 async function migrate(old: Old): Promise<Step> {
@@ -428,39 +605,45 @@ async function migrate(old: Old): Promise<Step> {
   const secret = old.secret!
   const oldKeys = await S.derive(secret)
   const remote = (await S.openReply(old.vault!, oldKeys.key)) ?? emptyDB()
-  let dk = old.vault!.moved ? await K.openMoved(old.vault!.moved, secret) : null
+  const moved = old.vault!.moved ? await K.openMoved(old.vault!.moved, secret) : null
   const held = S.syncConfig()
   // This device synced that old account (or already followed its move): the same budget, maybe with edits not
   // uploaded yet.
-  const same = held?.code === secret || (!!dk && held?.code === K.codeOf(dk))
+  const same = held?.code === secret || (!!moved && held?.code === K.codeOf(moved))
   if (!same && !c.replace()) return { kind: 'cancelled' }
   const data = same ? merge(getDB(), remote) : remote
-  if (!dk) {
-    dk = K.newDataKey()
-    const keys = await K.vaultKeys(dk)
-    const put = await fetch(`/api/vault/${keys.id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'text/plain', 'X-Base-Rev': 'new' },
-      body: await S.seal(data, keys.key),
-    })
-    if (!put.ok) return fail(OFFLINE)
-    // Read it back: the old vault is retired only once the new one holds everything.
-    if (!(await vaultHolds(dk, [remote, data]))) return fail('Couldn’t move your budget safely. Nothing changed. Try again')
-    const note = await fetch(`/api/vault/${oldKeys.id}/moved`, { method: 'PUT', body: await K.sealMoved(dk, secret) })
-    if (note.status === 409) {
-      // Another device moved it first: use its key, and drop the copy made here.
-      const theirs = await fetch(`/api/vault/${oldKeys.id}/moved`, { cache: 'no-store' })
-      const other = theirs.ok ? await K.openMoved(await theirs.text(), secret) : null
-      await fetch(`/api/vault/${keys.id}`, { method: 'DELETE' }).catch(() => {})
-      if (!other) return fail(OFFLINE)
-      dk = other
-    } else if (!note.ok) return fail(OFFLINE)
+
+  if (moved) {
+    // Moved already (here before an interruption, or by another device): the keyring should name that key.
+    const k = await settle(c, { dk: moved, created: Date.now() })
+    if (isStep(k)) return k
+    if (!k) return fail(OFFLINE)
+    if (K.hex(k.dk) !== K.hex(moved)) return joinBudget(k)
+    return finishMove(k, same, data, remote)
   }
 
-  // The keyring, unless another device made one meanwhile.
-  const k = await settle(c, { dk, created: Date.now() })
+  const dk = K.newDataKey()
+  const up = await uploadNew(dk, data)
+  if (up) return up
+  // Read it back: the old vault is retired only once the new one holds everything.
+  if (!(await vaultHolds(dk, [remote, data]))) {
+    await dropVault(dk)
+    return fail('Couldn’t move your budget safely. Nothing changed. Try again')
+  }
+  // The keyring first: the account's other old devices follow the note, so it may only point at the account's key.
+  const k = await claim(c, dk)
   if (isStep(k)) return k
-  if (!k || K.hex(k.dk) !== K.hex(dk)) return fail(CHANGED)
+  if (K.hex(k.dk) !== K.hex(dk)) return joinBudget(k)
+  const note = answered(await api(`/api/vault/${oldKeys.id}/moved`, { method: 'PUT', body: await K.sealMoved(dk, secret) }))
+  if (note.status === 409) {
+    // Another device (a version from before the keyring came first) moved it meanwhile: the account holds this
+    // device's key, so its budget is the account's; the old devices follow the other note.
+    const other = await movedTo(oldKeys.id, secret)
+    if (!other || K.hex(other) !== K.hex(dk)) console.error('the old budget moved to another key too')
+  } else if (!note.ok) {
+    // The keyring names the new budget already; signing in again finishes the move (see oldLink).
+    return fail(OFFLINE)
+  }
   return finishMove(k, same, data, remote)
 }
 
@@ -480,7 +663,7 @@ async function finishMove(k: Keys, same: boolean, data: DB, remote: DB): Promise
 /** The vault of a data key holds every record of each of these budgets. */
 async function vaultHolds(dk: Uint8Array, budgets: DB[]): Promise<boolean> {
   const keys = await K.vaultKeys(dk)
-  const res = await S.pullVault(keys.id)
+  const res = answered(await S.pullVault(keys.id))
   if (res.status !== 200) return false
   const got = await S.openReply((await res.json()) as S.VaultReply, keys.key)
   return !!got && budgets.every((b) => holds(got, b))
@@ -569,5 +752,7 @@ export async function recoverySaved() {
 export async function signOut() {
   const token = S.syncConfig()?.token
   await S.disableSync()
+  // A recovery key not saved yet goes too: it is not left on a device that is signed out.
+  await keepDraft('', undefined)
   if (token) await A.logout(token).catch(() => {})
 }
