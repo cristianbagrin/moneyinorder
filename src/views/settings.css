@@ -1,0 +1,388 @@
+/* ---------------------------------------------------------------- Settings (views/Settings.tsx)
+   Chinese Brain's Settings window in Money in Order's paper and ink: a window in the middle of the screen, a sheet
+   from the bottom on a phone. Sections on the left, all of them on one page on the right that scrolls; each a
+   white rounded group of one-line rows with hairlines between. */
+
+/* the window: fixed size, its own two scrolling columns (the sheet's scroller stays still) */
+.sheet.settings > .sheet-panel {
+  height: min(92dvh, calc(var(--sheet-vh) - 8px));
+  max-width: none;
+  background: var(--bg);
+}
+.sheet.settings > .sheet-panel > .sheet-scroll {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.sheet.settings .sheet-head {
+  flex: none;
+  background: var(--bg);
+}
+.sheet.settings .sheet-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  display: flex;
+  transition: none;
+}
+
+.st {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.st svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.st [hidden] {
+  display: none !important;
+}
+
+/* ---- the sections */
+.st-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 0 10px;
+}
+.st-side h2 {
+  display: none;
+}
+.st-toc {
+  display: flex;
+  gap: 4px;
+  /* the room above and below keeps the lit chip's shadow and its focus ring inside the scroller */
+  margin: -3px 0;
+  padding: 5px 20px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.st-toc::-webkit-scrollbar {
+  display: none;
+}
+.st-ti {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 560;
+  text-align: left;
+  white-space: nowrap;
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    scale var(--dur-spring) var(--spring);
+}
+.st-ti:active {
+  scale: 0.97;
+  transition-duration: var(--dur-tap);
+}
+.st-ti[aria-current='true'] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--rule);
+}
+.st-ti:focus-visible {
+  outline-offset: 0;
+}
+.st-gl {
+  display: none;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--ink-4);
+  transition: color var(--dur-fast) var(--ease);
+}
+.st-ti[aria-current='true'] .st-gl {
+  color: var(--pen);
+}
+
+/* ---- search: a field over the sections; what isn't found hides */
+.st-find {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: 0 20px;
+}
+.st-find > svg {
+  position: absolute;
+  left: 11px;
+  width: 17px;
+  height: 17px;
+  color: var(--ink-3);
+  pointer-events: none;
+}
+.st-find input {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 36px 0 34px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--rule);
+  font-size: 16px; /* 16px or more: iOS doesn't zoom into it */
+  line-height: 38px;
+  color: var(--ink);
+  outline: 0;
+}
+.st-find input::placeholder {
+  color: var(--ink-3);
+}
+.st-find input:focus-visible {
+  box-shadow: 0 0 0 2px var(--pen);
+}
+.st-qx {
+  position: absolute;
+  right: 5px;
+  display: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-3);
+}
+.st-qx svg {
+  width: 15px;
+  height: 15px;
+}
+.st-find.on .st-qx {
+  display: grid;
+}
+
+/* ---- the page: every section, one under the other */
+.st-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 6px 16px calc(24px + env(safe-area-inset-bottom));
+}
+.st-sec + .st-sec {
+  margin-top: 26px;
+}
+.st-sh {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-height: 26px;
+  margin: 0 4px 8px;
+}
+.st-sh h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.st-reset {
+  height: 26px;
+  margin: 0 0 0 -2px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  font-size: 13px;
+  font-weight: 560;
+  line-height: 26px;
+  color: var(--pen);
+  transition: background var(--dur-fast) var(--ease);
+}
+.st-none {
+  padding: 40px 16px;
+  text-align: center;
+  color: var(--ink-2);
+}
+.st .made-by {
+  margin: 28px 0 0;
+}
+
+/* ---- groups: white, rounded, a hairline between rows (from the label's edge) */
+.st-grp {
+  background: var(--surface);
+  border-radius: var(--r-lg);
+  box-shadow: 0 0 0 1px var(--rule);
+}
+.st-grp > * {
+  position: relative;
+}
+.st-grp > * + *::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 0;
+  border-top: 1px solid var(--rule);
+}
+/* while searching, the first row found draws no line above it */
+.st-grp > .f0::before {
+  display: none;
+}
+
+/* one line per choice: the label left, its control right */
+.st-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 12px 8px 16px;
+}
+.st-l {
+  min-width: 0;
+  font-size: 15px;
+  line-height: 1.3;
+  color: var(--ink);
+}
+/* a label in two lines (the email and how sync is doing) */
+.st-two .st-l b {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.st-two .st-l small {
+  display: block;
+  font-size: 13px;
+}
+.st-btns {
+  display: inline-flex;
+  flex: none;
+  gap: 8px;
+}
+.st-row .pill.sm {
+  flex: none;
+}
+/* a row with a wide control: the control under the label when there's no room beside it */
+.st-wrap {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.st-wrap .st-l {
+  flex: 1 1 auto;
+}
+/* rows that hold more (pills, a form) */
+.st-blk {
+  padding: 14px 14px 14px 16px;
+}
+.st-blk .account {
+  max-width: none;
+}
+.st-blk .sync-note:first-child {
+  margin-top: 0;
+}
+.st-blk > .hint {
+  margin-top: 10px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .st-ti:hover:not([aria-current='true']) {
+    background: var(--sunk);
+    color: var(--ink);
+  }
+  .st-reset:hover,
+  .st-qx:hover {
+    background: var(--sunk);
+  }
+}
+
+/* ---- a window in the middle of a wide screen: the sections a column on the left, the × top right */
+@media (min-width: 960px) {
+  .sheet.settings > .sheet-panel {
+    width: min(800px, calc(100vw - 48px));
+    max-width: none;
+    height: min(640px, calc(100dvh - 64px));
+    max-height: none;
+  }
+  .sheet.settings .sheet-head {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .sheet.settings .sheet-bar {
+    min-height: 0;
+    padding: 0;
+  }
+  /* the title moves into the section column (the dialog keeps it as its name) */
+  .sheet.settings .sheet-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .sheet.settings .sheet-x {
+    margin: 0;
+    width: 36px;
+    height: 36px;
+    background: var(--bg);
+  }
+  .st {
+    display: grid;
+    grid-template-columns: 210px minmax(0, 1fr);
+  }
+  .st-side {
+    min-height: 0;
+    overflow-y: auto;
+    gap: 14px;
+    padding: 22px 12px;
+    border-right: 1px solid var(--rule);
+  }
+  .st-side h2 {
+    display: block;
+    margin: 0 10px;
+    font-size: 17px;
+    font-weight: 650;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+  }
+  .st-find {
+    margin: 0;
+  }
+  .st-find input {
+    font-size: 14px;
+  }
+  .st-toc {
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+  .st-ti {
+    height: 40px;
+    padding: 0 10px;
+    border-radius: var(--r-sm);
+  }
+  .st-gl {
+    display: block;
+  }
+  .st-body {
+    padding: 24px 32px 32px;
+  }
+  /* the first section's Reset stays clear of the × */
+  .st-sec:first-child .st-sh {
+    padding-right: 44px;
+  }
+}

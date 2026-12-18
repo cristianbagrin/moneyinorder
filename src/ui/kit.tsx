@@ -846,11 +846,12 @@ export function IconPlus() {
   )
 }
 
+/** A cogwheel (Chinese Brain's): eight teeth around a ring, never a sun. */
 export function IconGear() {
   return (
-    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
-      <path d="M8.56 3.76L8.79 1.38L11.21 1.38L11.44 3.76L13.39 4.57L15.24 3.05L16.95 4.76L15.43 6.61L16.24 8.56L18.62 8.79L18.62 11.21L16.24 11.44L15.43 13.39L16.95 15.24L15.24 16.95L13.39 15.43L11.44 16.24L11.21 18.62L8.79 18.62L8.56 16.24L6.61 15.43L4.76 16.95L3.05 15.24L4.57 13.39L3.76 11.44L1.38 11.21L1.38 8.79L3.76 8.56L4.57 6.61L3.05 4.76L4.76 3.05L6.61 4.57Z" />
-      <circle cx="10" cy="10" r="2.7" />
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+      <circle cx="12" cy="12" r="3" />
     </svg>
   )
 }

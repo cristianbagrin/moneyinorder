@@ -1,9 +1,11 @@
 import { account } from './account'
 import type { Bucket } from './bucket'
+import { isSitePath, site, type Editors } from './site'
 import { moved, vault } from './vault'
 
-// The whole server: the built app (dist/, served by Workers Static Assets with the headers in public/_headers)
-// and the two sync routes. Only /api/* reaches this code (see run_worker_first in wrangler.jsonc).
+// The whole server: the built app (dist/, served by Workers Static Assets with the headers in public/_headers),
+// the two sync routes, and the website (worker/site.ts: "/" for new visitors, /guide, /privacy, /whats-new, /edit).
+// Only /api/* and the website's addresses reach this code (see run_worker_first in wrangler.jsonc).
 
 interface RateLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>
@@ -14,6 +16,9 @@ export interface Env {
   DATA: Bucket
   VAULT_RATE_LIMITER: RateLimiter
   ACCOUNT_RATE_LIMITER: RateLimiter
+  /** The chinesebrain Worker's Editors entrypoint: who may edit the website's words (worker/site.ts). */
+  ACCOUNTS?: Editors
+  EDIT_LIMIT?: RateLimiter
 }
 
 /** public/_headers gives the app's pages these too; tests/worker.test.ts keeps the two the same. */
@@ -36,6 +41,7 @@ function secured(res: Response): Response {
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url)
+    if (isSitePath(url.pathname)) return site(req, env)
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req)
     const m = url.pathname.match(ROUTE)
     if (!m) return secured(new Response('Not found', { status: 404 }))

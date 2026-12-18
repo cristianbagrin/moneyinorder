@@ -16,6 +16,13 @@ https://moneyinorder.cristianbagrin.com: the built app as static assets plus an 
 - The app must stay at one address: browser data (the budget on each device) belongs to the address, so a new domain
   means every device has to sign in again there. The old Netlify site and the move are covered in `MIGRATION.md`.
 - The repo is public: never commit real financial data (amounts, balances, exports).
+- The website (`public/site/`, served by `worker/site.ts`) shares the app's address: new visitors get it at `/`, anyone
+  who opened the app (cookie `mio=app`, set by `/app`) gets the app; `/guide`, `/privacy`, `/whats-new`. Chris edits its
+  words at `/edit`, opened from his account page (chinesebrain's `EDIT_SITES` and `Editors`); his edits are in R2
+  under `site/copy`. Every new piece of text gets a `data-k` name (blocks `data-r`). A new site address goes in
+  `isSitePath`, `run_worker_first` and the service worker's `navigateFallbackDenylist` (tests/site.test.ts checks).
+  What's new (`public/site/whats-new.html`) is hand-written: add an entry only for what a user would notice, titled by
+  what it gets them. When a screen's look changes, `npm run serve` then `node scripts/site-shots.cjs` retakes the pictures.
 
 ## Product principles
 

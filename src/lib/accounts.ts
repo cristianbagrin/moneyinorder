@@ -89,10 +89,13 @@ function anchors(counts: Count[], id: ID): { anchor?: Count; typed?: Count } {
   return { anchor }
 }
 
-/** Every account's balance right now, in display order. */
-export function balances(ix: Index): Balance[] {
+/**
+ * Every account's balance right now, in display order. With `asOf`, the balance at the end of that day:
+ * counts and entries dated later (rent logged ahead for the 25th) are left out.
+ */
+export function balances(ix: Index, asOf?: Day): Balance[] {
   const s = ix.settings
-  const counts = countsDesc(ix)
+  const counts = asOf ? countsDesc(ix).filter((c) => c.date <= asOf) : countsDesc(ix)
   const links = linkedCats(ix)
   return accountsInOrder(ix).map((a) => {
     const { anchor, typed } = anchors(counts, a.id)
@@ -103,6 +106,7 @@ export function balances(ix: Index): Balance[] {
     if (tracked || a.invest) {
       const opts = { cash: tracked, linked: links.get(a.id) }
       for (const t of ix.txns) {
+        if (asOf && t.date > asOf) continue
         if (anchor && t.date < anchor.date) break // newest first
         if (anchor && !afterCount(t, anchor)) continue
         bal += flowInto(t, a, opts, s.rates, s.base)

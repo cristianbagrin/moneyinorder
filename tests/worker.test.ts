@@ -33,9 +33,10 @@ beforeEach(() => {
 })
 
 describe('the Worker', () => {
-  it('leaves everything outside /api/ to the static files', async () => {
-    expect(await (await call('/')).text()).toBe('asset /')
+  it('leaves everything outside /api/ and the website to the static files', async () => {
+    expect(await (await call('/', { headers: { Cookie: 'mio=app' } })).text()).toBe('asset /')
     expect(await (await call('/assets/x.js')).text()).toBe('asset /assets/x.js')
+    expect(await (await call('/icon-192.png')).text()).toBe('asset /icon-192.png')
   })
 
   it('answers 404 for unknown API paths and 400 for bad ids', async () => {

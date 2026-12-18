@@ -103,6 +103,7 @@ Code map:
 - `src/lib/keys.ts`: the data key and its keyring; `src/lib/account-keyring.ts`: the account's master key and recovery key; `src/lib/account.ts`: the shared account; `src/lib/signin.ts`: sign-in, recovery and the move from the old accounts
 - `src/lib/export.ts`: the Claude summary and CSV
 - `src/views/*`: screens; `src/styles.css`: the whole design system
+- `public/site/` and `worker/site.ts`: the website (home for new visitors at `/`, `/guide`, `/privacy`, `/whats-new`), its pictures from `scripts/site-shots.cjs`, and the `/edit` editor
 
 ## Deploying
 
