@@ -98,10 +98,11 @@ export async function vault(req: Request, id: string, bucket: Bucket): Promise<R
     const body = await req.text()
     if (!body.startsWith('v1.') || body.length > MAX_BYTES) return new Response('Bad payload', { status: 400 })
     const base = req.headers.get('X-Base-Rev')
-    if (!base) return new Response('X-Base-Rev required', { status: 428 })
+    if (base === null) return new Response('X-Base-Rev required', { status: 428 })
     const meta = await bucket.head(snapshotKey(id))
     const current = meta ? (revOf(meta) ?? '') : null
-    const stale = base === 'new' ? current !== null : current !== base
+    // 'new': no snapshot yet. A snapshot stored without a revision is named 'none' (or, by older clients, '').
+    const stale = base === 'new' ? current !== null : current !== (base === 'none' ? '' : base)
     if (stale) return new Response('Changed elsewhere', { status: 412, headers: noStore })
     const rev = crypto.randomUUID()
     // The check and the write are one atomic step: R2 writes only over the exact object checked above,

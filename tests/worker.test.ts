@@ -58,7 +58,8 @@ describe('the Worker', () => {
     const put = (base: string, body = 'v1.x', covers = '') =>
       call(`/api/vault/${ID}`, { method: 'PUT', body, headers: { 'X-Base-Rev': base, 'X-Covers': covers } })
     expect((await call(`/api/vault/${ID}`)).status).toBe(404)
-    expect((await put('', 'v1.a')).status).toBe(428)
+    expect((await call(`/api/vault/${ID}`, { method: 'PUT', body: 'v1.a' })).status).toBe(428)
+    expect((await put('', 'v1.a')).status).toBe(412) // '' names a snapshot without a revision: there is none
     expect((await put('new', 'nope')).status).toBe(400)
     const first = await put('new', 'v1.a')
     expect(first.status).toBe(201)
