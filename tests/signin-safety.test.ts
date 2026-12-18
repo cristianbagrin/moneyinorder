@@ -360,6 +360,40 @@ describe('the first device of an account', () => {
     expect(ids(a.S.getDB())).toEqual(['tB'])
   })
 
+  it('a keyring written whose read-back failed keeps its budget', async () => {
+    const a = await device(budget('A'))
+    makeAccount('ana@example.com', 'first password')
+    const real = globalThis.fetch
+    let written = false
+    let failed = false
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+      if (url.startsWith(ACCOUNT_API) && url.endsWith('/sync') && typeof init.body === 'string') {
+        const body = JSON.parse(init.body) as { changes?: { k: string }[] }
+        if (written && !failed && !body.changes?.length) {
+          failed = true
+          throw new TypeError('Failed to fetch')
+        }
+        if (body.changes?.some((c) => c.k === '@mio/keyring')) written = true
+      }
+      return real(url, init)
+    })
+    let st
+    try {
+      st = await on(a, () => a.signin.signIn('ana@example.com', 'first password'))
+    } finally {
+      vi.stubGlobal('fetch', real)
+    }
+    expect(failed).toBe(true)
+    expect(st.kind).toBe('fail')
+    expect(keyring('ana@example.com')).not.toBeNull()
+    // The keyring names this budget: it is still there for the account's next device.
+    const b = await device(budget('B'))
+    const asked: (string | undefined)[] = []
+    expect((await on(b, () => b.signin.signIn('ana@example.com', 'first password', { replace: (why) => (asked.push(why), true) }))).kind).toBe('done')
+    expect(asked).toEqual([undefined])
+    expect(ids(b.S.getDB())).toEqual(['tA'])
+  })
+
   it('a keyring with no budget uploaded (from an older version) is filled only if the person agrees', async () => {
     const a = await device(budget('A'))
     expect((await on(a, () => a.signin.signIn('ana@example.com', 'first password', { create: true }))).kind).toBe('done')

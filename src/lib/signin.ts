@@ -517,15 +517,32 @@ async function dropVault(dk: Uint8Array) {
  * to join instead).
  */
 async function claim(c: Ctx, dk: Uint8Array): Promise<Keys | Step> {
+  const created = Date.now()
   let k: Keys | Step | null
   try {
-    k = await settle(c, { dk, created: Date.now() })
+    k = await settle(c, { dk, created })
   } catch (e) {
-    await dropVault(dk)
+    await dropUnclaimed(c, dk, created)
     throw e
   }
-  if (!k || isStep(k) || K.hex(k.dk) !== K.hex(dk)) await dropVault(dk)
+  if (k && !isStep(k)) {
+    if (K.hex(k.dk) !== K.hex(dk)) await dropVault(dk)
+    return k
+  }
+  await dropUnclaimed(c, dk, created)
   return k ?? fail(OFFLINE)
+}
+
+/**
+ * A claim that stopped part way: the keyring may name `dk` already (written, then the read-back failed). Its
+ * vault goes only when the keyring surely doesn't: none, or another one (each keyring carries when its key was
+ * made). When that can't be read, the vault stays: an unused one harms nothing, a keyring without its budget does.
+ */
+async function dropUnclaimed(c: Ctx, dk: Uint8Array, created: number) {
+  const now = await A.readKeyring(c.token).catch(() => null)
+  if (!now?.ok) return
+  if (now.ring && now.ring.created === created) return
+  await dropVault(dk)
 }
 
 /**
