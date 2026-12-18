@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { createPortal } from 'preact/compat'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { calcPress, isSum } from '../lib/calc'
-import { cur, evalAmount, fmt, groupTyped } from '../lib/money'
+import { cur, evalAmount, fmt, groupTyped, parseAmount } from '../lib/money'
 import { settings, toBase, undo } from '../lib/store'
 import { useMedia } from './hooks'
 import { onTopSheet, topSheet } from './sheet'
@@ -633,7 +633,7 @@ export function useTapAway(active: boolean, onAway: () => void, inside: (el: Ele
 /**
  * Call first thing in an amount field's input handler. Only numbers and sums get in ("200 + 15 - 12";
  * no letters), one decimal point per number, and the thousands separators go in as you type (not on
- * a paste, which may use other conventions). Keeps the caret after the same digit; returns the new value.
+ * a paste, which is read in its own convention and then shown the app's way). Keeps the caret after the same digit; returns the new value.
  */
 export function regroup(e: Event): string {
   const el = e.currentTarget as HTMLInputElement
@@ -645,14 +645,18 @@ export function regroup(e: Event): string {
     .replace(/[^\d.,+\-−*/×÷ \u0001]/g, '')
     .replace(/\*/g, '×')
     .replace(/\//g, '÷')
-  // In each number the first decimal point stays; another one typed is ignored.
-  s = s.replace(/[\d.,\u0001]+/g, (run) => {
-    let dot = false
-    return run.replace(/\./g, (m) => (dot ? '' : ((dot = true), m)))
-  })
+  const pasted = type === 'insertFromPaste' || type === 'insertFromDrop'
+  // In each number the first decimal point stays; another one typed is ignored (a paste may group with dots: "1.234.567").
+  if (!pasted)
+    s = s.replace(/[\d.,\u0001]+/g, (run) => {
+      let dot = false
+      return run.replace(/\./g, (m) => (dot ? '' : ((dot = true), m)))
+    })
   const before = s.slice(0, s.indexOf(MARK))
   s = s.replace(MARK, '')
-  const value = type === 'insertFromPaste' || type === 'insertFromDrop' ? s : groupTyped(s)
+  // A pasted number is read in its own convention ("1.234.567", "1.234,56"), then shown the app's way, so typing on keeps its value.
+  const read = pasted && /\d/.test(s) && !isSum(s) ? parseAmount(s) : null
+  const value = read !== null ? groupTyped(String(read / 100)) : pasted ? s : groupTyped(s)
   // The caret goes after the same number of characters, not counting separators.
   const want = before.replace(/,/g, '').length
   let pos = 0

@@ -4,6 +4,7 @@ import { monthView } from '../src/lib/budget'
 import { calcPress } from '../src/lib/calc'
 import { convert, evalAmount, groupTyped, parseAmount, tryConvert } from '../src/lib/money'
 import * as S from '../src/lib/store'
+import { regroup } from '../src/ui/kit'
 import { emptyDB, live, RTA } from '../src/lib/types'
 
 // Bugs found by the math audit, each kept here so it stays fixed.
@@ -195,5 +196,25 @@ describe('a missing exchange rate', () => {
     const made = S.logRepeats('2027-01-10')
     expect(made.length).toBeGreaterThan(0)
     for (const m of made) expect(m.base).toBe(-175000)
+  })
+})
+
+describe('a pasted amount', () => {
+  const paste = (value: string) => {
+    const el = { value, selectionStart: value.length, setSelectionRange() {} }
+    return regroup({ currentTarget: el, inputType: 'insertFromPaste' } as unknown as Event)
+  }
+  it('keeps its own grouping, and reads as it was written', () => {
+    // The field used to drop every dot after the first, leaving "1.234567": 1.23 once a lone dot is the decimal point.
+    expect(evalAmount(paste('1.234.567'), 'EUR')).toBe(123456700)
+    expect(evalAmount(paste('-1.234.567'), 'EUR')).toBe(-123456700)
+    expect(evalAmount(paste('1.234,56'), 'EUR')).toBe(123456)
+    expect(evalAmount(paste('€ 12,50'), 'EUR')).toBe(1250)
+    expect(evalAmount(paste('1,234.56'), 'EUR')).toBe(123456)
+  })
+  it('is shown the way the app writes numbers, so typing on keeps its value', () => {
+    expect(paste('1.234.567')).toBe('1,234,567')
+    expect(paste('1.234,56')).toBe('1,234.56')
+    expect(paste('1,200 + 15')).toBe('1,200 + 15')
   })
 })
