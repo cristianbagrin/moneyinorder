@@ -672,7 +672,9 @@ class Oracle {
       const k = fk.slice(j + 1)
       const s = stampOf(r, k)
       const rk = rank((r as unknown as Row)[k])
-      if (b.s > s || (b.s === s && b.r > rk)) out.push(`${fk}: has ${rk || 'nothing'} @${s}, ${b.who} wrote ${b.r || 'nothing'} @${b.s}`)
+      // A tie among amount, currency and base goes to one write for all three (see merge.ts), not per field.
+      const together = k === 'amt' || k === 'cur' || k === 'base'
+      if (b.s > s || (b.s === s && b.r > rk && !together)) out.push(`${fk}: has ${rk || 'nothing'} @${s}, ${b.who} wrote ${b.r || 'nothing'} @${b.s}`)
       if (out.length >= max) return out
     }
     return out
@@ -1418,6 +1420,8 @@ describe('merge algebra over random edits on three replicas', () => {
   const FIELDS = ['amt', 'cur', 'base', 'note', 'cat', 'date', 'target', 'archived']
   const VALUES: unknown[] = [undefined, undefined, 0, 1, -100, 'x', 'y', 'TWD', { kind: 'goal', amount: 5 }, { kind: 'goal', amount: 6 }, [1, 2]]
   const IDS = ['a', 'b', 'c', 'd']
+  const TOGETHER = ['amt', 'cur', 'base']
+  const DEFINED = VALUES.filter((v) => v !== undefined)
 
   it('commutative, associative and idempotent; every field ends at its newest write', () => {
     const fails: string[] = []
@@ -1441,7 +1445,12 @@ describe('merge algebra over random edits on three replicas', () => {
         const id = r.pick(IDS)
         const old = reps[i].txns[id]
         const next = { ...(old ?? { id, u: 0 }) } as unknown as Row
-        for (let n = 1 + r.int(3); n > 0; n--) next[r.pick(FIELDS)] = r.pick(VALUES)
+        for (let n = 1 + r.int(3); n > 0; n--) {
+          const k = r.pick(FIELDS)
+          // amount, currency and base are always written together, never removed (as the app does)
+          if (TOGETHER.includes(k)) for (const g of TOGETHER) next[g] = r.pick(DEFINED)
+          else next[k] = r.pick(VALUES)
+        }
         if (r.chance(0.15)) next.d = old?.d ? undefined : 1
         let w: Rec | null
         if (old && r.chance(0.04)) {
