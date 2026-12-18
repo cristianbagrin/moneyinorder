@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy · Money in Order</title>
+<meta name="description" content="Money in Order keeps your budget on your device and encrypts it before it syncs. No ads, no trackers.">
+<link rel="canonical" href="https://moneyinorder.cristianbagrin.com/privacy">
+<meta property="og:title" content="Privacy · Money in Order">
+<meta property="og:description" content="Your budget stays on your device and is encrypted before it syncs. No ads, no trackers.">
+<meta property="og:image" content="https://moneyinorder.cristianbagrin.com/og.jpg">
+<meta property="og:url" content="https://moneyinorder.cristianbagrin.com/privacy">
+<meta name="theme-color" content="#f6f6f3">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/site/rec.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site/site.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="home" href="/"><img src="/favicon.svg" width="34" height="34" alt=""><span data-k="site.name">Money in Order</span></a>
+  <nav>
+    <a class="hide-small" href="/guide" data-k="nav.guide">How it works</a>
+    <a class="hide-small" href="/whats-new" data-k="nav.new">What's new</a>
+    <a class="btn" href="/app" data-k="nav.open">Open the app</a>
+  </nav>
+</div></header>
+<main class="wrap doc">
+  <h1 data-k="privacy.h1">Privacy</h1>
+  <p class="updated" data-k="privacy.lead">Your budget is yours. Nobody else can read it, including me.</p>
+
+  <section data-r="privacy.device">
+    <h2 data-k="privacy.device.h">On your device</h2>
+    <p data-k="privacy.device.p">Your budget lives in your browser's storage on each device. Without an account it never leaves it. <b>Settings › Your data › Save backup</b> saves a copy as a file whenever you like.</p>
+  </section>
+
+  <section data-r="privacy.sync">
+    <h2 data-k="privacy.sync.h">When it syncs</h2>
+    <p data-k="privacy.sync.p1">Sync uses the one account for all of my apps, at <a href="https://account.cristianbagrin.com/" target="_blank" rel="noopener">account.cristianbagrin.com</a>. Before your budget leaves your device it is encrypted there (AES-256), with a key only your devices hold. The server stores and passes along locked data it has no way to open.</p>
+    <p data-k="privacy.sync.p2">Your password goes only to the account service, to check it when you sign in. It keeps a salted hash of it, never the password itself, and Money in Order's server never sees it.</p>
+    <p data-k="privacy.sync.p3">If you forget your password, your <b>recovery key</b> (shown once, when you first sign in) opens your data again. Without your password, your recovery key or a device that's still signed in, nobody can open the synced copy, not even me. Each device still keeps its own full copy.</p>
+  </section>
+
+  <section data-r="privacy.none">
+    <h2 data-k="privacy.none.h">What there isn't</h2>
+    <ul>
+      <li data-k="privacy.none.ads">No ads, and nothing is sold.</li>
+      <li data-k="privacy.none.track">No trackers and no analytics in the app.</li>
+      <li data-k="privacy.none.bank">No bank connection. You type what you spend.</li>
+    </ul>
+  </section>
+
+  <section data-r="privacy.others">
+    <h2 data-k="privacy.others.h">Who else is involved</h2>
+    <ul>
+      <li data-k="privacy.others.cf">The app and its sync run on Cloudflare, which sees the usual traffic of any website (addresses, times) but only locked data.</li>
+      <li data-k="privacy.others.rates">If you use more than one currency, the app asks a free public exchange-rate service for the day's rates, at most twice a day. It learns that someone wanted rates, nothing about your budget.</li>
+      <li data-k="privacy.others.cookie">One cookie remembers that you've opened the app, so this address takes you straight to it next time.</li>
+    </ul>
+  </section>
+
+  <section data-r="privacy.delete">
+    <h2 data-k="privacy.delete.h">Leaving</h2>
+    <p data-k="privacy.delete.p">Clear the site's data in your browser to remove the budget from a device. You can delete your account on <a href="https://account.cristianbagrin.com/" target="_blank" rel="noopener">your account page</a>; after that, what was synced can't be opened by anyone. To have the locked copy removed from the server too, write to <a href="mailto:chris@cristianbagrin.com">chris@cristianbagrin.com</a>.</p>
+  </section>
+</main>
+<footer><div class="wrap">
+  <a href="/guide" data-k="foot.guide">How it works</a>
+  <a href="/whats-new" data-k="foot.new">What's new</a>
+  <a href="/privacy" data-k="foot.privacy">Privacy</a>
+  <a href="mailto:chris@cristianbagrin.com?subject=Money%20in%20Order" data-k="foot.feedback">Feedback</a>
+  <a href="https://account.cristianbagrin.com/" target="_blank" rel="noopener" data-k="foot.account">Your account</a>
+  <a href="https://cristianbagrin.com/" target="_blank" rel="noopener" data-k="foot.maker">Made by Chris 思紀</a>
+  <span class="year">© 2026</span>
+</div></footer>
+</body>
+</html>

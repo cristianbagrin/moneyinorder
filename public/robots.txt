@@ -1,3 +1,5 @@
 User-agent: *
 Disallow: /api/
+Disallow: /edit
+Disallow: /app
 Sitemap: https://moneyinorder.cristianbagrin.com/sitemap.xml
