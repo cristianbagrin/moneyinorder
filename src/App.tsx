@@ -7,7 +7,7 @@ import { logRepeats, redo } from './lib/store'
 import { RTA, type ID, type Txn } from './lib/types'
 import { useIndex, useSync, useToday } from './ui/hooks'
 import { IconGear, runUndo, toast, Toasts } from './ui/kit'
-import { Moved } from './ui/moved'
+import { Moved, NotSaved } from './ui/moved'
 import { AccountsSheet } from './views/AccountsSheet'
 import { CategorySheet } from './views/CategorySheet'
 import { History } from './views/History'
@@ -198,6 +198,7 @@ export function App() {
       <Rail route={route} go={go} today={today} onAccounts={() => openAccounts()} onSettings={openSettings} settingsOpen={settingsOpen} />
       <main class={`main${route === 'today' ? ' main-today' : ''}`} key={route}>
         <Moved />
+        <NotSaved />
         {page}
       </main>
       <TabBar route={route} go={go} today={today} />

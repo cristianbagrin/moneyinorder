@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { cancelSignIn, recoverySaved, signIn, withAccountPassword, withOldPassword, withRecoveryKey, type Step } from '../lib/signin'
+import { cancelSignIn, recoverySaved, signIn, withAccountPassword, withNewPassword, withOldPassword, withRecoveryKey, type ReplaceWhy, type Step } from '../lib/signin'
 import { MIN_PASSWORD, validEmail } from '../lib/sync'
 import { useSync } from './hooks'
 import { toast } from './kit'
@@ -35,7 +35,7 @@ export function WhoField(props: { email?: string | null }) {
  *  forms read their fields on submit instead of trusting state, and never disable Sign in for "empty" fields. */
 export const fieldValue = (form: HTMLFormElement, name: string) => (form.elements.namedItem(name) as HTMLInputElement | null)?.value ?? ''
 
-type Ask = 'account-password' | 'old-password' | 'recovery' | 'old-recovery'
+type Ask = 'account-password' | 'old-password' | 'new-password' | 'recovery' | 'old-recovery'
 
 /**
  * Sign in with the shared account (or create it), with the budget on this device. A real form with the fields
@@ -57,8 +57,12 @@ export function AccountForm(props: { signInOnly?: boolean; email?: string; onDon
   }
 
   // A device with no budget yet has nothing to lose; otherwise ask before the account's budget replaces this one.
-  const replace = () =>
-    props.signInOnly || !!props.email ? true : confirm('Use the budget from your account on this device? What is on this device now is replaced')
+  // The two unusual cases are always asked, whoever signs in: another budget in the account, or none at all.
+  const replace = (why?: ReplaceWhy) => {
+    if (why === 'unrelated') return confirm('Your account has another budget. Use it here? Your old budget stays in the old account')
+    if (why === 'empty') return confirm('Your account has no budget yet. Use this device’s?')
+    return props.signInOnly || !!props.email ? true : confirm('Use the budget from your account on this device? What is on this device now is replaced')
+  }
 
   function after(step: Step) {
     if (step.kind === 'done') {
@@ -68,6 +72,7 @@ export function AccountForm(props: { signInOnly?: boolean; email?: string; onDon
       else if (!step.recovery) toast(creating ? 'Account created. Your budget syncs now' : 'Signed in')
       props.onDone?.()
     } else if (step.kind === 'exists') fail('There’s already an account for this email. Sign in instead')
+    else if (step.kind === 'fail' && step.confirm === 'new-password') setAsk('new-password')
     else if (step.kind === 'fail') fail(step.message)
     else if (step.kind === 'cancelled') setAsk(null)
     else setAsk(step.kind === 'recovery' && step.old ? 'old-recovery' : step.kind)
@@ -101,7 +106,9 @@ export function AccountForm(props: { signInOnly?: boolean; email?: string; onDon
           const step =
             ask === 'account-password'
               ? await withAccountPassword(answer!)
-              : ask === 'old-password'
+              : ask === 'new-password'
+                ? await withNewPassword(answer!)
+                : ask === 'old-password'
                 ? await withOldPassword(answer)
                 : await withRecoveryKey(answer!)
           after(step)
@@ -180,6 +187,11 @@ const ASK: Record<Ask, { line: string; label: string; go: string }> = {
     label: 'Account password',
     go: 'Continue',
   },
+  'new-password': {
+    line: 'That password doesn’t open your account. If it’s the one you want for your cristianbagrin.com account, type it again.',
+    label: 'Password again',
+    go: 'Continue',
+  },
   'old-password': {
     line: 'Enter your old Money in Order password to bring your synced budget over.',
     label: 'Old Money in Order password',
@@ -246,7 +258,7 @@ function Followup(props: { ask: Ask; email: string; onAnswer: (answer: string | 
           ref={field}
           type="password"
           name="password"
-          autocomplete="current-password"
+          autocomplete={props.ask === 'new-password' ? 'new-password' : 'current-password'}
           aria-label={a.label}
           placeholder={a.label}
           value={value}
