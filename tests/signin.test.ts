@@ -376,7 +376,7 @@ describe('moving from the old accounts', () => {
     expect(ids(phone.S.getDB())).toEqual(['tP'])
   })
 
-  it('a move interrupted after the old vault was retired finishes on the next sign-in', async () => {
+  it('a move interrupted before the keyring names its key leaves the old vault as it was, and finishes on the next sign-in', async () => {
     const phone = await device(budget('P'))
     await oldAccount(phone, 'old@example.com', 'old password')
     // The keyring write fails once: the account service is unreachable just then.
@@ -394,11 +394,13 @@ describe('moving from the old accounts', () => {
     } finally {
       vi.stubGlobal('fetch', real)
     }
-    expect(countUnder('moved/')).toBe(1)
+    // The old vault points nowhere the account doesn't hold, and the copy made for the move is gone.
+    expect(countUnder('moved/')).toBe(0)
+    expect(countUnder('vaults/')).toBe(1)
     expect(keyring('old@example.com')).toBe(null)
-    // Still syncing (it follows the move on its own), and the next sign-in makes the keyring.
+    // Still syncing with the old account, and the next sign-in moves it.
     await on(phone, () => phone.sync.syncNow())
-    expect(phone.sync.syncStatus().legacy).toBe(false)
+    expect(phone.sync.syncStatus().legacy).toBe(true)
     const step = await on(phone, () => phone.signin.signIn('old@example.com', 'old password'))
     expect(step.kind).toBe('done')
     const tablet = await device()
