@@ -56,7 +56,7 @@ const PAGE_NAMES: [string, string][] = [['Home', '/'], ['How it works', '/guide'
 
 /** Every address the Worker answers for the website (also wrangler.jsonc's run_worker_first and the service worker's denylist). */
 export function isSitePath(path: string): boolean {
-  return path === '/' || path === '/app' || path === '/sw.js' || path in PAGES || /\/$/.test(path) && path.slice(0, -1) in PAGES ||
+  return path === '/' || path === '/app' || path === '/sw.js' || path === '/index.html' || path in PAGES || /\/$/.test(path) && path.slice(0, -1) in PAGES ||
     path.startsWith('/site/') || isEditPath(path)
 }
 
@@ -286,6 +286,17 @@ export async function site(req: Request, env: SiteEnv): Promise<Response> {
   if (path === '/sw.js') {
     const res = await env.ASSETS.fetch(req)
     const out = new Response(res.body, res)
+    if (res.ok) out.headers.append('Set-Cookie', APP_COOKIE)
+    return out
+  }
+  if (path === '/index.html') {
+    // The service worker keeps the app as index.html. Its copy must always be the app, whatever cookies the browser
+    // sends while it updates: without this, /index.html redirects to "/", which is the website for anyone without the
+    // cookie, and an installed app could open on the website.
+    const res = await env.ASSETS.fetch(new Request(new URL('/', req.url), { method: req.method === 'HEAD' ? 'HEAD' : 'GET' }))
+    const out = new Response(res.body, res)
+    out.headers.set('Cache-Control', 'no-cache')
+    out.headers.set('X-Robots-Tag', 'noindex')
     if (res.ok) out.headers.append('Set-Cookie', APP_COOKIE)
     return out
   }
