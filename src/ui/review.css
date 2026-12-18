@@ -68,7 +68,7 @@
 button.rv-row {
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: opacity 0.1s ease-out;
+  transition: opacity var(--dur-tap) var(--ease);
 }
 button.rv-row:active {
   opacity: 0.6;
@@ -107,8 +107,8 @@ button.rv-row:active {
   border-radius: inherit;
   background: var(--pen);
   transform-origin: left center;
-  transition: width 0.45s var(--ease, cubic-bezier(0.2, 0.9, 0.25, 1));
-  animation: rv-grow 0.55s var(--ease, cubic-bezier(0.2, 0.9, 0.25, 1)) both;
+  transition: width var(--dur-slow) var(--ease);
+  animation: rv-grow var(--dur-sheet) var(--ease) both;
 }
 .rv-tick {
   position: absolute;
@@ -117,7 +117,7 @@ button.rv-row:active {
   width: 2px;
   margin-left: -1px;
   box-shadow: 0 0 0 1.5px var(--surface);
-  transition: left 0.45s var(--ease, cubic-bezier(0.2, 0.9, 0.25, 1));
+  transition: left var(--dur-slow) var(--ease);
 }
 .rv-more {
   margin: 6px 0 4px;
@@ -193,7 +193,7 @@ button.rv-row:active {
 .rv-spend .rv-name svg {
   flex: none;
   color: var(--ink-3);
-  transition: transform 0.2s var(--ease, cubic-bezier(0.2, 0.9, 0.25, 1));
+  transition: transform var(--dur-fast) var(--ease);
 }
 .rv-spend[aria-expanded='true'] .rv-name svg {
   transform: rotate(180deg);
@@ -216,8 +216,8 @@ button.rv-row:active {
   border-radius: var(--r-sm);
   background: var(--c, var(--pen));
   transform-origin: left center;
-  transition: width 0.45s var(--ease, cubic-bezier(0.2, 0.9, 0.25, 1));
-  animation: rv-grow 0.55s var(--ease, cubic-bezier(0.2, 0.9, 0.25, 1)) both;
+  transition: width var(--dur-slow) var(--ease);
+  animation: rv-grow var(--dur-sheet) var(--ease) both;
 }
 .rv-diff {
   grid-area: diff;
@@ -356,7 +356,7 @@ button.rv-row:active {
   height: 100%;
   border-radius: inherit;
   background: var(--pen);
-  transition: width 0.5s var(--ease, cubic-bezier(0.2, 0.9, 0.25, 1));
+  transition: width var(--dur-sheet) var(--ease);
 }
 .goal-bar i.done {
   background: var(--green);

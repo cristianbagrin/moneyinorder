@@ -26,14 +26,13 @@ import './settings.css'
   A section's Reset shows only while one of its choices differs from its default.
 */
 
-type SecId = 'sync' | 'accounts' | 'currencies' | 'income' | 'savings' | 'sound' | 'archived' | 'data'
+type SecId = 'sync' | 'accounts' | 'currencies' | 'income' | 'everyday' | 'archived' | 'data'
 const SECS: { id: SecId; label: string; icon: string }[] = [
   { id: 'sync', label: 'Sync', icon: '<path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.5 9.3 4.6 4.6 0 0 0 7 18.5z"/>' },
   { id: 'accounts', label: 'Accounts', icon: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M16.5 14.5h.01"/>' },
   { id: 'currencies', label: 'Currencies', icon: '<circle cx="9" cy="9" r="5.5"/><path d="M14.2 8.7A5.5 5.5 0 1 1 8.7 14.2"/>' },
   { id: 'income', label: 'Income', icon: '<path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5M4 15.5v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>' },
-  { id: 'savings', label: 'Savings', icon: '<path d="M5 9.5h14v8.5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M8 9.5V7a4 4 0 0 1 8 0v2.5M12 13.5v2.5"/>' },
-  { id: 'sound', label: 'Sound', icon: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/>' },
+  { id: 'everyday', label: 'Everyday', icon: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>' },
   { id: 'archived', label: 'Archived', icon: '<rect x="3" y="4.5" width="18" height="4.5" rx="1.5"/><path d="M5 9v8.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/>' },
   { id: 'data', label: 'Your data', icon: '<ellipse cx="12" cy="6" rx="7.5" ry="2.8"/><path d="M4.5 6v12c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8V6M4.5 12c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8"/>' },
 ]
@@ -298,8 +297,23 @@ function Window(props: { onAccounts: () => void }) {
           </Block>
         </Sec>
 
-        <Sec id="savings" label="Savings" reset={savingsChanged ? () => resetTo('Savings', () => updateSettings({ savingsTarget: D.savingsTarget })) : undefined}>
-          <Row label="Of each month’s income" class="st-wrap">
+        <Sec
+          id="everyday"
+          label="Everyday"
+          reset={
+            savingsChanged || !sound
+              ? () => {
+                  if (savingsChanged) resetTo('Everyday', () => updateSettings({ savingsTarget: D.savingsTarget }))
+                  if (!sound) {
+                    setSoundOn(true)
+                    setSound(true)
+                    if (!savingsChanged) play('success')
+                  }
+                }
+              : undefined
+          }
+        >
+          <Row label="Save of each month’s income" class="st-wrap">
             <Segmented
               label="Save of each month’s income"
               value={SAVE_STEPS.find((v) => Math.abs(v - s.savingsTarget) < 0.001) ?? s.savingsTarget}
@@ -307,21 +321,6 @@ function Window(props: { onAccounts: () => void }) {
               onChange={(v) => updateSettings({ savingsTarget: v })}
             />
           </Row>
-        </Sec>
-
-        <Sec
-          id="sound"
-          label="Sound"
-          reset={
-            sound
-              ? undefined
-              : () => {
-                  setSoundOn(true)
-                  setSound(true)
-                  play('success')
-                }
-          }
-        >
           <Row label="Sound">
             <Switch
               label="Sound"
@@ -547,6 +546,7 @@ function Sources() {
             }}
           >
             <IconPlus />
+            {!list.length && 'Where your income comes from'}
           </button>
         )}
       </div>

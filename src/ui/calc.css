@@ -12,7 +12,7 @@
   border-top: 1px solid var(--rule);
   padding-bottom: env(safe-area-inset-bottom);
   box-shadow: 0 -10px 30px rgba(21, 36, 44, 0.08);
-  animation: calc-in 0.26s var(--ease);
+  animation: calc-in var(--dur) var(--ease);
 }
 /* one field's keypad handing over to the next one's: no second entrance */
 .calc.still {

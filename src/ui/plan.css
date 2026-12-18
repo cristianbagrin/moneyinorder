@@ -58,8 +58,8 @@
     opacity: 0;
     pointer-events: none;
     transition:
-      opacity 0.12s,
-      transform 0.12s var(--ease);
+      opacity var(--dur-fast) var(--ease),
+      transform var(--dur-fast) var(--ease);
   }
   .avail-hint.met {
     color: var(--green);
@@ -113,7 +113,7 @@
   height: 100%;
   border-radius: 2px;
   background: var(--green);
-  transition: width 0.4s var(--ease);
+  transition: width var(--dur-slow) var(--ease);
 }
 
 /* ---------------------------------------------------------------- coming months */
