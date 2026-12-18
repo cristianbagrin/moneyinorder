@@ -1,4 +1,5 @@
 import type { ComponentChildren } from 'preact'
+import { isoDate } from '../lib/dates'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { transactionsCSV } from '../lib/export'
 import { refreshRates } from '../lib/rates'
@@ -415,7 +416,7 @@ async function restore(e: Event) {
 }
 
 function stamp() {
-  return new Date().toISOString().slice(0, 10)
+  return isoDate() // the local day, not UTC's
 }
 
 async function share(name: string, text: string, type: string) {

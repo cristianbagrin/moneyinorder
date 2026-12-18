@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { cashAccounts } from '../lib/accounts'
 import { daily, monthView } from '../lib/budget'
 import { dayOfMonth, daysInMonth, isoDate, monthOf } from '../lib/dates'
-import { cur, evalAmount, fmt, SEP } from '../lib/money'
+import { cur, evalAmount, fmt, SEP, shownSign } from '../lib/money'
 import { currenciesInUse, hasRate } from '../lib/rates'
 import { addTxn, getIndex, toBase, undoable } from '../lib/store'
 import { RTA, type Account, type ID, type Source } from '../lib/types'
@@ -348,7 +348,7 @@ export function Register(props: { today: string; touch: boolean }) {
     const now = cm.cat.daily && dd && !(dd.allowance === 0 && cm.available <= 0) ? dd.leftToday : cm.available
     const l = inflow ? now + amountBase : now - amountBase
     // Red is for a real problem: already overspent, or this entry would overspend.
-    return { text: fmt(l, base), over: l < 0 }
+    return { text: fmt(l, base), over: shownSign(l, base) < 0 }
   }
 
   function pickCurrency(next: string) {
@@ -394,16 +394,18 @@ export function Register(props: { today: string; touch: boolean }) {
     const cm = after.byId.get(cat)
     const isDaily = ix.catById.get(cat)?.daily
     const ddAfter = date === today && isDaily ? daily(fresh, after, today) : null
-    if (ddAfter && cm && ddAfter.allowance === 0 && cm.available < 0) {
+    if (ddAfter && cm && ddAfter.allowance === 0 && shownSign(cm.available, base) < 0) {
       toast(`${name} is ${fmt(-cm.available, base)} over for the month`, { undo: true })
     } else if (ddAfter) {
       toast(
-        ddAfter.leftToday >= 0
+        shownSign(ddAfter.leftToday, base) >= 0
           ? `${name}${SEP}${fmt(ddAfter.leftToday, base)} left today`
-          : `Over${SEP}${fmt(ddAfter.tomorrow ?? 0, base)} tomorrow`,
+          : ddAfter.tomorrow === null
+            ? `${name} is ${fmt(-ddAfter.leftToday, base)} over today` // the month's last day: there is no tomorrow
+            : `Over${SEP}${fmt(ddAfter.tomorrow, base)} tomorrow`,
         { undo: true },
       )
-    } else if (cm && cm.available < 0) {
+    } else if (cm && shownSign(cm.available, base) < 0) {
       toast(`${name} is ${fmt(-cm.available, base)} over`, { undo: true })
     } else {
       toast(`${name}${SEP}${fmt(cm?.available ?? 0, base)} left`, { undo: true })
