@@ -20,7 +20,7 @@ beforeEach(() => {
   S.updateSettings({ base: 'TWD', rates: {}, savingsTarget: 0.2 })
   S.seedCategories()
   // Keep the example small: one saving category.
-  for (const n of ['Emergency', 'NAWA (hold)']) S.saveCategory({ ...cat(n), saving: undefined, archived: 1 })
+  for (const n of ['Emergency']) S.saveCategory({ ...cat(n), saving: undefined, archived: 1 })
 })
 
 /** Three finished months of income and spending before October. */

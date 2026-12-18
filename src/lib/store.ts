@@ -897,14 +897,13 @@ export function setNote(month: Month, text: string) {
 
 export const STARTER: { group: string; cats: (Partial<Category> & { name: string })[] }[] = [
   { group: 'Every day', cats: [{ name: 'Living', daily: true, note: 'groceries, eating out, transport' }] },
-  { group: 'Fixed', cats: [{ name: 'Phone' }, { name: 'BJJ / gym' }, { name: 'Business', note: 'Google Workspace' }] },
+  { group: 'Fixed', cats: [{ name: 'Home', note: 'rent, utilities' }, { name: 'Phone' }, { name: 'Subscriptions' }] },
   { group: 'Flexible', cats: [{ name: 'Purchases' }, { name: 'Trips' }, { name: 'Other' }] },
   {
     group: 'Future',
     cats: [
-      { name: 'Future me', saving: true, note: 'investing' },
       { name: 'Emergency', saving: true },
-      { name: 'NAWA (hold)', saving: true },
+      { name: 'Future me', saving: true, note: 'investing' },
     ],
   },
 ]
