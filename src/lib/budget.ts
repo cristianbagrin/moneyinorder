@@ -1,4 +1,5 @@
 import { addMonths, dayOfMonth, daysInMonth, monthDiff, monthOf } from './dates'
+import { shownSign } from './money'
 import { live, RTA, type Category, type DB, type Group, type ID, type Month, type Settings, type Txn } from './types'
 
 export const DEFAULT_SETTINGS: Omit<Settings, 'id' | 'u'> = {
@@ -239,7 +240,8 @@ function computeView(ix: Index, month: Month, current: Month): MonthView {
     assigned: cats.reduce((s, c) => s + c.assigned, 0),
     available: cats.reduce((s, c) => s + c.available, 0),
     need: cats.reduce((s, c) => s + c.need, 0),
-    overspent: cats.filter((c) => c.available < 0),
+    // Over as it reads: a sliver that shows as zero (−NT$0.12) is not overspending.
+    overspent: cats.filter((c) => shownSign(c.available, ix.settings.base) < 0),
   }
 }
 

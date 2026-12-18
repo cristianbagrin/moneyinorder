@@ -36,9 +36,9 @@
   color: var(--ink-3);
   white-space: nowrap;
   transition:
-    background 0.15s,
-    color 0.15s,
-    transform 0.12s;
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
 }
 .mstrip-m small {
   position: absolute;

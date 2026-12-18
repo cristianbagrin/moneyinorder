@@ -22,7 +22,7 @@
   box-shadow:
     0 12px 40px rgba(21, 36, 44, 0.18),
     0 0 0 1px rgba(21, 36, 44, 0.05);
-  animation: acctpop-in 0.16s ease-out;
+  animation: acctpop-in var(--dur-fast) var(--ease);
 }
 @keyframes acctpop-in {
   from {

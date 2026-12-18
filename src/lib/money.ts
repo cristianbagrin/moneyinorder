@@ -148,52 +148,88 @@ export function shownSign(minor: number, code: string): -1 | 0 | 1 {
 /** Biggest amount anyone means to type: 9,999,999,999.99 */
 export const MAX_MINOR = 999_999_999_999
 
-/** Parse a user-typed amount ("1,250.5", "1250,50") into minor units. */
+/**
+ * Parse a user-typed amount into minor units: "1,250.5", "4.125", "1.234,56", "1250,50".
+ * The app writes '.' as the decimal point and ',' between thousands, so a lone '.' is always the decimal
+ * point. European text is read where it can only mean one thing: with both separators, the last one
+ * is the decimal point ("1.234,56"); a lone ',' is decimal only before one or two digits ("12,5", not
+ * "12,500"); several dots are grouping ("1.234.567"). Decimals past what minor units hold are rounded.
+ */
 export function parseAmount(s: string): number | null {
   // Letters mean a typo, not a number ("1e5" must not quietly become 15).
   if (/[a-z]/i.test(s.replace(/^\s*[A-Z]{3}\s*|\s*[A-Z]{3}\s*$/g, ''))) return null
   const t = s.replace(/[\s ]/g, '').replace(/[^\d.,\-−]/g, '')
   if (!t) return null
   const neg = /^[-−]/.test(t)
-  let body = t.replace(/[-−]/g, '')
-  // Treat the last separator as decimal if it is followed by 1-2 digits.
-  const m = body.match(/^(.*)[.,](\d{1,2})$/)
-  let whole: string, frac: string
-  if (m) {
-    whole = m[1].replace(/[.,]/g, '')
-    frac = m[2].padEnd(2, '0')
-  } else {
-    whole = body.replace(/[.,]/g, '')
-    frac = '00'
+  const body = t.replace(/[-−]/g, '')
+  const at = Math.max(body.lastIndexOf('.'), body.lastIndexOf(','))
+  let whole = body
+  let frac = ''
+  if (at >= 0) {
+    const sep = body[at]
+    const after = body.slice(at + 1)
+    const times = body.split(sep).length - 1
+    const both = body.includes('.') && body.includes(',')
+    const decimal = both
+      ? times === 1 || after.length <= 2
+      : sep === '.'
+        ? times === 1 || after.length <= 2
+        : after.length >= 1 && after.length <= 2
+    if (decimal) {
+      whole = body.slice(0, at)
+      frac = after
+    }
   }
-  if (!/^\d*$/.test(whole)) return null
-  const v = Number(whole || '0') * 100 + Number(frac)
+  whole = whole.replace(/[.,]/g, '')
+  if (!/^\d*$/.test(whole) || !/^\d*$/.test(frac)) return null
+  // cents, rounded half away from zero on the third decimal
+  let cents = Number(frac.slice(0, 2).padEnd(2, '0'))
+  if (frac.length > 2 && frac[2] >= '5') cents += 1
+  const v = Number(whole || '0') * 100 + cents
   if (!Number.isFinite(v) || v > MAX_MINOR) return null
-  return neg ? -v : v
+  return neg && v ? -v : v
 }
 
 /**
  * Thousands separators for what someone is typing: "1234567.5" -> "1,234,567.5", "6000+500" ->
  * "6,000+500". Commas are always grouping (they are put back where they belong), the dot is the
- * decimal point, and anything else is left as typed.
+ * decimal point (at most `decimals` after it; with none, the point goes too), and anything else is left as typed.
  */
-export function groupTyped(s: string): string {
+export function groupTyped(s: string, decimals = 2): string {
   return s.replace(/\d[\d,]*(\.\d*)?/g, (run) => {
     const [whole, frac] = run.split('.')
     const digits = whole.replace(/,/g, '')
-    return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (frac !== undefined ? '.' + frac : '')
+    // No more decimals than the currency (and minor units) can hold: a third one typed is ignored.
+    const tail = frac === undefined || decimals <= 0 ? '' : '.' + frac.slice(0, Math.min(decimals, 2))
+    return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + tail
   })
 }
 
 /** Rates map: value of 1 unit of currency in base currency. base itself = 1. */
 export type Rates = Record<string, number>
 
-export function convert(minor: number, from: string, to: string, rates: Rates, base: string): number {
+/** The value of 1 unit of `code` in the base currency, or null when no usable rate is known. */
+export function rateOf(code: string, rates: Rates, base: string): number | null {
+  if (code === base) return 1
+  const r = rates[code]
+  return typeof r === 'number' && Number.isFinite(r) && r > 0 ? r : null
+}
+
+/** `minor` in `from`, expressed in `to`; null when a rate is missing (rather than a made-up 1:1). */
+export function tryConvert(minor: number, from: string, to: string, rates: Rates, base: string): number | null {
   if (from === to) return minor
-  const rf = from === base ? 1 : rates[from]
-  const rt = to === base ? 1 : rates[to]
-  if (!rf || !rt) return minor
+  const rf = rateOf(from, rates, base)
+  const rt = rateOf(to, rates, base)
+  if (rf === null || rt === null) return null
   return Math.round((minor * rf) / rt)
+}
+
+/**
+ * `minor` in `from`, expressed in `to`. With a rate missing the number comes back unchanged, so a screen
+ * still shows something; anything that stores the result should use tryConvert and wait for the rate.
+ */
+export function convert(minor: number, from: string, to: string, rates: Rates, base: string): number {
+  return tryConvert(minor, from, to, rates, base) ?? minor
 }
 
 /** Turn keypad digits into minor units. "125" -> 12500, "12.5" -> 1250 */

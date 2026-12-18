@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks'
-import { evalAmount } from '../lib/money'
+import { CURRENCIES, evalAmount } from '../lib/money'
 import { hasRate, refreshRates } from '../lib/rates'
 import { addAccount, getDB, recordCount, seedCategories, settings, today, updateSettings } from '../lib/store'
 import { RTA } from '../lib/types'
@@ -7,6 +7,33 @@ import { AccountForm, NO_AUTOFILL } from '../ui/account'
 import { CurrencyPicker } from '../ui/currency'
 import { IconPlus, regroup, toast } from '../ui/kit'
 import { play } from '../ui/sound'
+
+// Where the device is set to live (its time zone, then its language's region) -> the money it most likely uses.
+const BY_REGION: Record<string, string> = {
+  TW: 'TWD', US: 'USD', GB: 'GBP', CH: 'CHF', PL: 'PLN', MD: 'MDL', RO: 'RON', UA: 'UAH', JP: 'JPY', CN: 'CNY',
+  HK: 'HKD', MO: 'MOP', SG: 'SGD', KR: 'KRW', AU: 'AUD', NZ: 'NZD', CA: 'CAD', IN: 'INR', TH: 'THB', VN: 'VND',
+  MY: 'MYR', PH: 'PHP', ID: 'IDR', MX: 'MXN', BR: 'BRL', SE: 'SEK', NO: 'NOK', DK: 'DKK', CZ: 'CZK', HU: 'HUF',
+  TR: 'TRY', IL: 'ILS', AE: 'AED', ZA: 'ZAR',
+  AT: 'EUR', BE: 'EUR', HR: 'EUR', CY: 'EUR', EE: 'EUR', FI: 'EUR', FR: 'EUR', DE: 'EUR', GR: 'EUR', IE: 'EUR',
+  IT: 'EUR', LV: 'EUR', LT: 'EUR', LU: 'EUR', MT: 'EUR', NL: 'EUR', PT: 'EUR', SK: 'EUR', SI: 'EUR', ES: 'EUR',
+}
+const BY_ZONE: Record<string, string> = {
+  'Asia/Taipei': 'TW', 'Asia/Tokyo': 'JP', 'Asia/Shanghai': 'CN', 'Asia/Hong_Kong': 'HK', 'Asia/Macau': 'MO',
+  'Asia/Singapore': 'SG', 'Asia/Seoul': 'KR', 'Europe/London': 'GB', 'Europe/Warsaw': 'PL', 'Europe/Chisinau': 'MD',
+  'Europe/Bucharest': 'RO', 'Europe/Kyiv': 'UA', 'Europe/Kiev': 'UA', 'Europe/Zurich': 'CH', 'Europe/Berlin': 'DE',
+  'Europe/Paris': 'FR', 'Europe/Madrid': 'ES', 'Europe/Rome': 'IT', 'Europe/Amsterdam': 'NL', 'Europe/Lisbon': 'PT',
+}
+function localCurrency(): string {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    const region = BY_ZONE[zone] ?? (zone.startsWith('America/') && /^en-US/i.test(navigator.language) ? 'US' : new Intl.Locale(navigator.language).maximize().region)
+    const cur = region && BY_REGION[region]
+    if (cur && CURRENCIES[cur]) return cur
+  } catch {
+    /* an old browser: the default below */
+  }
+  return 'USD'
+}
 
 interface DraftAccount {
   name: string
@@ -16,11 +43,11 @@ interface DraftAccount {
 
 export function Onboarding(props: { onDone: () => void }) {
   const [step, setStep] = useState<'welcome' | 'setup' | 'join'>('welcome')
-  const [main, setMain] = useState('TWD')
-  const [selected, setSelected] = useState<string[]>(['TWD', 'EUR', 'PLN'])
-  const [accounts, setAccounts] = useState<DraftAccount[]>([
-    { name: 'Cash', cur: 'TWD', bal: '' },
-    { name: 'Revolut', cur: 'PLN', bal: '' },
+  const [main, setMain] = useState(localCurrency)
+  const [selected, setSelected] = useState<string[]>(() => [localCurrency()])
+  const [accounts, setAccounts] = useState<DraftAccount[]>(() => [
+    { name: 'Bank', cur: localCurrency(), bal: '' },
+    { name: 'Cash', cur: localCurrency(), bal: '' },
   ])
   const [busy, setBusy] = useState(false)
 

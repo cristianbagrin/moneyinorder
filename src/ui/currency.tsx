@@ -191,7 +191,6 @@ export function CurrencyPill(props: { code: string; class?: string; pressed?: bo
       class={`pill lp${props.class ? ` ${props.class}` : ''}`}
       aria-pressed={props.pressed}
       aria-label={props.label ?? `${props.code}. Hold for any currency`}
-      title="Hold for any currency"
       {...lp}
     >
       {props.children ?? props.code}
@@ -273,7 +272,6 @@ export function AnyCurrency(props: {
             type="button"
             class={`pill sm${busy === code ? ' busy' : ''}`}
             aria-pressed={code === value}
-            title={CURRENCY_NAMES[code]}
             onClick={() => void pick(code)}
           >
             {code}

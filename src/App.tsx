@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useEffect, useMemo, useState } from 'preact/hooks'
 import { totalMoney } from './lib/accounts'
 import { assignedAhead, monthView } from './lib/budget'
 import { monthOf } from './lib/dates'
@@ -6,7 +6,7 @@ import { fmt, SEP, shownSign } from './lib/money'
 import { logRepeats, redo } from './lib/store'
 import { RTA, type ID, type Txn } from './lib/types'
 import { useIndex, useSync, useToday } from './ui/hooks'
-import { runUndo, toast, Toasts } from './ui/kit'
+import { IconGear, runUndo, toast, Toasts } from './ui/kit'
 import { Moved } from './ui/moved'
 import { AccountsSheet } from './views/AccountsSheet'
 import { CategorySheet } from './views/CategorySheet'
@@ -19,19 +19,26 @@ import { Settings } from './views/Settings'
 import { Today } from './views/Today'
 import { TxnSheet } from './views/TxnSheet'
 
-type Route = 'today' | 'plan' | 'history' | 'review' | 'settings'
+type Route = 'today' | 'plan' | 'history' | 'review'
 const TABS: { id: Route; label: string }[] = [
   { id: 'today', label: 'Today' },
   { id: 'plan', label: 'Plan' },
   { id: 'history', label: 'History' },
   { id: 'review', label: 'Review' },
 ]
-const ROUTES: Route[] = ['today', 'plan', 'history', 'review', 'settings']
+const ROUTES: Route[] = ['today', 'plan', 'history', 'review']
 
 function readRoute(): Route {
   const h = location.hash.replace(/^#\/?/, '')
   if (h === 'ledger') return 'history'
   return ROUTES.includes(h as Route) ? (h as Route) : 'today'
+}
+
+/** Settings is a window, not a place: an old #/settings address opens it over Today. */
+function settingsAsked(): boolean {
+  if (location.hash.replace(/^#\/?/, '') !== 'settings') return false
+  history.replaceState(history.state, '', '#/today')
+  return true
 }
 
 /** Fields that keep their own undo once you've typed in them. */
@@ -42,6 +49,7 @@ function isTextField(el: Element): boolean {
 export function App() {
   const ix = useIndex()
   const today = useToday()
+  const [settingsOpen, setSettingsOpen] = useState(settingsAsked)
   const [route, setRoute] = useState<Route>(readRoute)
   const [planMonth, setPlanMonth] = useState(monthOf(today))
   const [reviewMonth, setReviewMonth] = useState(monthOf(today))
@@ -57,8 +65,13 @@ export function App() {
   }
   const [historyFilter, setHistoryFilter] = useState('all')
 
+  // Back and Forward are the browser's own: each page is an entry. Settings is no entry; Back closes it on the way.
   useEffect(() => {
-    const on = () => setRoute(readRoute())
+    const on = () => {
+      if (settingsAsked()) setSettingsOpen(true)
+      else setSettingsOpen(false)
+      setRoute(readRoute())
+    }
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
@@ -127,12 +140,6 @@ export function App() {
     }
   }, [ix, txn, catSheet])
 
-  // Settings' Done goes back to where you came from.
-  const lastMain = useRef<Route>('plan')
-  useEffect(() => {
-    if (route !== 'settings') lastMain.current = route
-  }, [route])
-
   if (!ix.settings.ready) {
     return (
       <>
@@ -145,10 +152,14 @@ export function App() {
   }
 
   const go = (r: Route) => {
+    setSettingsOpen(false)
+    // the same place twice is no new entry
+    if (r === route && readRoute() === r) return window.scrollTo({ top: 0, behavior: 'smooth' })
     location.hash = `#/${r}`
     setRoute(r)
     window.scrollTo(0, 0)
   }
+  const openSettings = () => setSettingsOpen(true)
 
   const current = monthOf(today)
 
@@ -164,7 +175,7 @@ export function App() {
           setCatSheet(id)
         }}
         onCount={() => openAccounts(true)}
-        onSettings={() => go('settings')}
+        onSettings={openSettings}
       />
     )
   else if (route === 'history')
@@ -179,13 +190,12 @@ export function App() {
       />
     )
   else if (route === 'review') page = <Review today={today} month={reviewMonth} setMonth={setReviewMonth} onCount={() => openAccounts('invest')} />
-  else if (route === 'settings') page = <Settings onAccounts={() => openAccounts()} onBack={() => go(lastMain.current)} />
   else page = <Today today={today} onPlan={() => go('plan')} />
 
   return (
     <div class="app">
       <div class="statusbar" />
-      <Rail route={route} go={go} today={today} onAccounts={() => openAccounts()} />
+      <Rail route={route} go={go} today={today} onAccounts={() => openAccounts()} onSettings={openSettings} settingsOpen={settingsOpen} />
       <main class={`main${route === 'today' ? ' main-today' : ''}`} key={route}>
         <Moved />
         {page}
@@ -203,6 +213,7 @@ export function App() {
         }}
       />
       <TxnSheet txn={txn} today={today} onClose={() => setTxn(null)} />
+      <Settings open={settingsOpen} onClose={() => setSettingsOpen(false)} onAccounts={() => openAccounts()} />
       <AccountsSheet open={accounts} count={counting} today={today} onClose={() => setAccounts(false)} />
       <RecoveryKeyScreen />
       <Toasts />
@@ -231,7 +242,7 @@ function TabBar(props: { route: Route; go: (r: Route) => void; today: string }) 
   return (
     <nav class="tabbar" aria-label="Sections">
       {TABS.map((t) => (
-        <button key={t.id} class="tab" aria-current={props.route === t.id || (t.id === 'plan' && props.route === 'settings') ? 'page' : undefined} onClick={() => props.go(t.id)}>
+        <button key={t.id} class="tab" aria-current={props.route === t.id ? 'page' : undefined} onClick={() => props.go(t.id)}>
           {t.label}
           {t.id === 'plan' && <Dot rta={b.rta} overspent={b.overspent} />}
         </button>
@@ -240,7 +251,7 @@ function TabBar(props: { route: Route; go: (r: Route) => void; today: string }) 
   )
 }
 
-function Rail(props: { route: Route; go: (r: Route) => void; today: string; onAccounts: () => void }) {
+function Rail(props: { route: Route; go: (r: Route) => void; today: string; onAccounts: () => void; onSettings: () => void; settingsOpen: boolean }) {
   const ix = useIndex()
   const b = useBadges(props.today)
   const total = useMemo(() => totalMoney(ix), [ix])
@@ -249,21 +260,25 @@ function Rail(props: { route: Route; go: (r: Route) => void; today: string; onAc
   const stale = sync.stale || sync.legacy
   return (
     <aside class="rail">
-      <div class="brand">
-        <span>
+      <button type="button" class="brand" aria-label="Money in Order, Today" onClick={() => props.go('today')}>
+        <span aria-hidden="true">
           Money
           <br />
           in Order
         </span>
-      </div>
+      </button>
       <nav>
-        {[...TABS, { id: 'settings' as Route, label: 'Settings' }].map((t) => (
+        {TABS.map((t) => (
           <button key={t.id} class="tab" aria-current={props.route === t.id ? 'page' : undefined} onClick={() => props.go(t.id)}>
             {t.label}
             {t.id === 'plan' && <Dot rta={b.rta} overspent={b.overspent} />}
-            {t.id === 'settings' && stale && <span class="dot" aria-label="changes not synced" />}
           </button>
         ))}
+        <button class="tab tab-settings" aria-haspopup="dialog" aria-expanded={props.settingsOpen} onClick={props.onSettings}>
+          <IconGear />
+          Settings
+          {stale && <span class="dot" aria-label="changes not synced" />}
+        </button>
       </nav>
       <button class="rail-foot" onClick={props.onAccounts}>
         <small>Total money</small>

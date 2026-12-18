@@ -27,8 +27,10 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-        globIgnores: ['**/*cyrillic*', '**/*vietnamese*'],
-        navigateFallbackDenylist: [/^\/api\//],
+        // the website (public/site/, served by worker/site.ts) is never part of the installed app
+        globIgnores: ['**/*cyrillic*', '**/*vietnamese*', 'site/**', '404.html'],
+        // addresses the Worker answers itself: the API, and the website's pages and editor (isSitePath in worker/site.ts)
+        navigateFallbackDenylist: [/^\/api\//, /^\/(app|guide|privacy|whats-new|edit|site)(\/|$)/],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
       },
     }),

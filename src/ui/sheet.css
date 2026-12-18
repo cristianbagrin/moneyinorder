@@ -6,9 +6,10 @@
 dialog.sheet {
   --sheet-kb: 0px; /* keyboard height (set from JS on phones) */
   --sheet-vh: 100dvh; /* visible height */
-  --sheet-ease: cubic-bezier(0.2, 0.9, 0.25, 1);
-  --sheet-in: 340ms;
-  --sheet-out: 260ms;
+  /* motion tokens (styles.css :root): a phone's sheet slides on iOS's curve; the window fades and lifts */
+  --sheet-ease: var(--sheet);
+  --sheet-in: var(--dur-sheet);
+  --sheet-out: var(--dur-slow);
   position: fixed;
   inset: 0;
   width: 100%;
@@ -33,7 +34,7 @@ dialog.sheet::backdrop {
   inset: 0;
   background: rgba(21, 36, 44, 0.32);
   opacity: 0;
-  transition: opacity var(--sheet-in) ease;
+  transition: opacity var(--sheet-in) var(--ease);
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
 }
@@ -109,7 +110,7 @@ dialog.sheet::backdrop {
   padding: 8px 20px 0;
   background: var(--surface, #fff);
   box-shadow: 0 1px 0 transparent;
-  transition: box-shadow 0.2s;
+  transition: box-shadow var(--dur-fast) var(--ease);
   touch-action: none;
   -webkit-user-select: none;
   user-select: none;
@@ -170,9 +171,9 @@ dialog.sheet::backdrop {
   background: var(--bg, #f6f6f3);
   color: var(--ink-2, #57646b);
   transition:
-    background 0.15s,
-    color 0.15s,
-    transform 0.1s;
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    transform var(--dur-spring) var(--spring);
 }
 .sheet-x:hover {
   background: var(--rule, #e7e7e2);
@@ -180,6 +181,7 @@ dialog.sheet::backdrop {
 }
 .sheet-x:active {
   transform: scale(0.92);
+  transition-duration: var(--dur-tap);
 }
 /* Phones dismiss by swiping; the × stays for screen readers and appears for keyboard focus. */
 @media (max-width: 959px) {
@@ -216,8 +218,8 @@ dialog.sheet::backdrop {
     display: grid;
     place-items: center;
     padding: 24px;
-    --sheet-in: 240ms;
-    --sheet-out: 160ms;
+    --sheet-in: var(--dur);
+    --sheet-out: var(--dur-fast);
   }
   .sheet > .sheet-panel {
     position: relative;
@@ -235,9 +237,10 @@ dialog.sheet::backdrop {
       0 2px 8px rgba(21, 36, 44, 0.06);
     opacity: 0;
     transform: translate3d(0, 10px, 0) scale(0.97);
+    /* fades in quickly; lifts into place on a spring with no bounce */
     transition:
-      opacity var(--sheet-in) ease,
-      transform var(--sheet-in) var(--sheet-ease);
+      opacity var(--sheet-in) var(--ease),
+      transform var(--dur-spring) var(--spring-soft);
   }
   .sheet.wide > .sheet-panel {
     max-width: 720px;
@@ -248,7 +251,7 @@ dialog.sheet::backdrop {
   }
   .sheet[data-state='exit'] > .sheet-panel {
     transform: translate3d(0, 6px, 0) scale(0.98);
-    transition-timing-function: ease, ease-in;
+    transition-timing-function: var(--ease), var(--ease-in);
   }
   .sheet > .sheet-panel::after,
   .sheet-grab {
@@ -294,7 +297,7 @@ dialog.sheet::backdrop {
   }
   .sheet > .sheet-panel,
   .sheet > .sheet-scrim {
-    transition: opacity 200ms ease !important;
+    transition: opacity var(--dur-fast) var(--ease) !important;
   }
   .sheet[data-drag] > .sheet-panel,
   .sheet[data-drag] > .sheet-scrim {

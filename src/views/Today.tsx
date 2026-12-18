@@ -251,7 +251,6 @@ function IncomePill(props: { sources: Source[]; value: Source | null; suggest: b
       type="button"
       class={`pill lp incomepill${props.suggest ? ' suggest' : ''}`}
       aria-label={`Income${value ? ` from ${name}` : ''}. Hold to log ${props.amount || 'the amount'}${sources.length > 1 ? ', tap for the next source' : ''}`}
-      title="Hold to log as income"
       {...lp}
     >
       +&#8202;{name}
