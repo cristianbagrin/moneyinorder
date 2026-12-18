@@ -288,14 +288,16 @@ export function startPersistence(opts: { replayed: boolean }) {
       },
       (err) => {
         // Not saved (storage full, or the connection lost): the journal keeps the records; try again, with a
-        // new connection when the old one is gone. A newer snapshot waiting already holds everything this one does.
+        // new connection when the old one is gone. The retry writes the budget as it is now, never this older
+        // snapshot: a write behind this one may have landed meanwhile, and the snapshot would go over it (its mark
+        // is the newest), taking that write's edits back out.
         if (epoch !== e) return
         // A lost connection never works again; a failed open (idb-keyval keeps its rejection) neither: start afresh.
         if (lostConnection(err) || failures >= 1) store = openStore()
         failures++
         setSave('failing')
         saveJournal()
-        pending ??= snap
+        pending ??= getDB()
         if (timer) clearTimeout(timer)
         timer = setTimeout(flush, Math.min(30_000, 250 * 2 ** failures))
       },
