@@ -55,6 +55,14 @@ describe('the website', () => {
     expect(app.headers.get('Set-Cookie')).toMatch(/^mio=app;.*Max-Age=34560000/)
   })
 
+  it("always gives the service worker the app as /index.html, even without the cookie (an installed app updating)", async () => {
+    const res = await call('/index.html')
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('the app')
+    expect(res.headers.get('Set-Cookie')).toMatch(/^mio=app;/)
+    expect(res.headers.get('X-Robots-Tag')).toBe('noindex')
+  })
+
   it('opens the app from any "Open the app" button, and keeps it open while the app is in use', async () => {
     const res = await call('/app')
     expect(res.status).toBe(302)
