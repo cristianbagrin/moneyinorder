@@ -2,7 +2,7 @@ import { balances, investmentsInPlan } from './accounts'
 import { buildIndex, DEFAULT_SETTINGS, monthView, settingsOf, type Index } from './budget'
 import { isoDate } from './dates'
 import { edit, repair, same } from './merge'
-import { convert, type Rates } from './money'
+import { convert, tryConvert, type Rates } from './money'
 import { active, occurrences, repeatsOf } from './repeat'
 import {
   COLLECTIONS,
@@ -317,10 +317,13 @@ export function changeBase(next: string): boolean {
   if (next === s.base) return true
   const r = s.rates[next]
   if (!r) return false
-  const f = (v: number) => Math.round(v / r)
+  // Rounded the same way up and down, so −x and x stay opposites (a category spent to zero stays zero).
+  const f = (v: number) => Math.sign(v) * Math.round(Math.abs(v) / r) || 0
   // Convert every stored amount at the same rate, so the plan's balances don't shift.
-  const txns = Object.values(db.txns).map((t) => ({ ...t, base: f(t.base) }))
+  // An entry made in the new budget currency is simply its own amount.
+  const txns = Object.values(db.txns).map((t) => ({ ...t, base: t.kind === 'move' ? 0 : t.cur === next ? t.amt : f(t.base) }))
   const assigns = Object.values(db.assigns).map((a) => ({ ...a, amt: f(a.amt) }))
+  evenOut(txns, assigns, f, next)
   // A count's rates are restated too, or the next count would price old balances at the wrong scale.
   const restate = (old: Rates): Rates => {
     const out: Rates = { [s.base]: Number((1 / r).toPrecision(10)) }
@@ -346,6 +349,75 @@ export function changeBase(next: string): boolean {
     ],
   })
   return true
+}
+
+/**
+ * Rounding each record on its own leaves slivers: a category spent to exactly zero ends at −€0.01, Ready to
+ * assign at €0.02. Each category's available (and Ready to assign) is put back to its old value converted
+ * once, with one correction: on the category's latest assignment, and on the latest income entry.
+ * Records are changed in place; `f` converts an old base amount.
+ */
+function evenOut(txns: Txn[], assigns: Assign[], f: (v: number) => number, next: string) {
+  const oldTxn = new Map(Object.values(db.txns).map((t) => [t.id, t.base]))
+  const oldAsg = new Map(Object.values(db.assigns).map((a) => [a.id, a.amt]))
+  const sums = new Map<ID, { was: number; now: number; last?: Assign; lastMonth?: Month }>()
+  const of = (cat: ID) => {
+    let e = sums.get(cat)
+    if (!e) sums.set(cat, (e = { was: 0, now: 0 }))
+    return e
+  }
+  let rtaWas = 0
+  let rtaNow = 0
+  for (const t of txns) {
+    if (t.d) continue
+    const was = oldTxn.get(t.id) ?? 0
+    if (t.cat === RTA) {
+      rtaWas += was
+      rtaNow += t.base
+      continue
+    }
+    const e = of(t.cat)
+    e.was += was
+    e.now += t.base
+    const m = t.date.slice(0, 7)
+    if (!e.lastMonth || m > e.lastMonth) e.lastMonth = m
+  }
+  for (const a of assigns) {
+    if (a.d) continue
+    const was = oldAsg.get(a.id) ?? 0
+    rtaWas -= was
+    rtaNow -= a.amt
+    const e = of(a.cat)
+    e.was += was
+    e.now += a.amt
+    if (a.amt && (!e.last || a.m > e.last.m)) e.last = a
+  }
+  for (const [cat, e] of sums) {
+    const c = db.cats[cat]
+    if (!c || c.d) continue
+    const drift = e.now - f(e.was)
+    if (!drift) continue
+    let a = e.last
+    if (!a) {
+      if (!e.lastMonth) continue
+      // no assignment to correct: one goes in the category's latest month with spending
+      const i = assigns.findIndex((x) => x.id === `${e.lastMonth}|${cat}`)
+      a = assignRec(e.lastMonth, cat, i >= 0 && !assigns[i].d ? assigns[i].amt : 0)
+      if (i >= 0) assigns[i] = a
+      else assigns.push(a)
+    }
+    a.amt -= drift
+    rtaNow += drift
+  }
+  const drift = rtaNow - f(rtaWas)
+  if (!drift) return
+  // the latest income or correction that is not in the new currency itself (those stay exactly their amount)
+  let fix: Txn | undefined
+  for (const t of txns) {
+    if (t.d || t.cat !== RTA || t.kind === 'move' || t.cur === next) continue
+    if (!fix || t.date > fix.date || (t.date === fix.date && t.u > fix.u)) fix = t
+  }
+  if (fix) fix.base -= drift
 }
 
 export function toBase(amt: number, from: string, rates: Rates = settings().rates): number {
@@ -442,7 +514,10 @@ export function updateTxn(id: ID, patch: Partial<NewTxn>) {
   // The base amount is fixed at the rate of the day the entry was made. Only the amount or the currency
   // changing can touch it: a note, category, date or account edit leaves it exactly as it was.
   if (patch.base === undefined && (patch.amt !== undefined || patch.cur !== undefined)) {
-    if (next.cur !== old.cur) {
+    if (next.cur === settings().base) {
+      // In the budget's own currency an entry is exactly its amount (also one made before a switch to it).
+      next.base = next.amt
+    } else if (next.cur !== old.cur) {
       // Another currency is a new conversion, at today's rate.
       next.base = toBase(next.amt, next.cur)
     } else if (next.amt === old.amt) {
@@ -511,13 +586,18 @@ export function setRepeat(txnId: ID, every: Repeat['every'] | null) {
  * and deleting it (always later) wins over a device that logs it again before it hears of that.
  */
 export function logRepeats(today: string): Txn[] {
+  const s = settings()
   const txns: Txn[] = []
   for (const r of repeatsOf(db)) {
     if (!active(db, r)) continue
     for (const o of occurrences(r, today)) {
       if (db.txns[o.id]) continue
+      // With no rate for its currency yet (a new device before the first fetch), it waits: logged on a later
+      // run, once the rate is in, rather than at a made-up 1:1.
+      const base = tryConvert(r.amt, r.cur, s.base, s.rates, s.base)
+      if (base === null) break
       const [y, m, d] = o.date.split('-').map(Number)
-      const t: Txn = { id: o.id, u: new Date(y, m - 1, d).getTime(), date: o.date, cat: r.cat, amt: r.amt, cur: r.cur, base: toBase(r.amt, r.cur), rep: r.id }
+      const t: Txn = { id: o.id, u: new Date(y, m - 1, d).getTime(), date: o.date, cat: r.cat, amt: r.amt, cur: r.cur, base, rep: r.id }
       if (r.note) t.note = r.note
       if (r.acct && db.accounts[r.acct] && !db.accounts[r.acct].d) t.acct = r.acct
       if (r.src) t.src = r.src
@@ -793,7 +873,8 @@ export interface CountResult {
 /** Work out what a count would change, without saving anything. */
 export function previewCount(input: Omit<CountInput, 'diffTo'>): CountResult {
   const s = settings()
-  const known = new Map(balances(getIndex()).map((b) => [b.acct.id, b.bal]))
+  // Everything as of the count's day: an entry dated later (rent logged ahead for the 25th) hasn't left the bank yet.
+  const known = new Map(balances(getIndex(), input.date).map((b) => [b.acct.id, b.bal]))
   const accounts = Object.values(db.accounts).filter((a) => !a.d)
   const full: Record<ID, number> = {}
   const carried: ID[] = []
@@ -809,10 +890,11 @@ export function previewCount(input: Omit<CountInput, 'diffTo'>): CountResult {
   let total = 0
   for (const a of cashAccts) total += convert(full[a.id], a.cur, s.base, input.rates, s.base)
   let expected = 0
-  for (const t of Object.values(db.txns)) if (!t.d) expected += t.base
+  for (const t of Object.values(db.txns)) if (!t.d && t.date <= input.date) expected += t.base
+  // The count before this one (the newest on the same day if there are several), for exchange-rate drift.
   const counts = Object.values(db.counts)
-    .filter((c) => !c.d)
-    .sort((a, b) => (a.date < b.date ? 1 : -1))
+    .filter((c) => !c.d && c.date <= input.date)
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.u - a.u))
   const prev = counts[0]
   const first = !prev && !Object.values(db.txns).some((t) => !t.d && t.kind === 'start')
   if (!cash) return { total: expected, expected, fx: 0, diff: 0, first: false, cash, full, carried }
