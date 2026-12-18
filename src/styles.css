@@ -200,7 +200,7 @@ h3 {
   max-width: 640px;
   margin: 0 auto;
   padding: 12px var(--gutter) calc(var(--tabbar) + env(safe-area-inset-bottom) + 28px);
-  animation: page-in 0.26s var(--ease);
+  animation: page-in var(--dur) var(--ease);
 }
 @keyframes page-in {
   from {
@@ -227,7 +227,7 @@ h3 {
   font-weight: 560;
   color: var(--ink-3);
   position: relative;
-  transition: color 0.15s;
+  transition: color var(--dur-fast) var(--ease);
 }
 .tab[aria-current='page'] {
   color: var(--pen);
@@ -327,13 +327,14 @@ h3 {
   color: var(--ink);
   white-space: nowrap;
   transition:
-    background 0.15s,
-    color 0.15s,
-    border-color 0.15s,
-    transform 0.1s;
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    transform var(--dur-spring) var(--spring);
 }
 .pill:active {
   transform: scale(0.96);
+  transition-duration: var(--dur-tap);
 }
 .pill[aria-pressed='true'] {
   background: var(--pen);
@@ -410,13 +411,14 @@ h3 {
   text-align: left;
   line-height: 1.15;
   transition:
-    transform 0.1s,
-    background 0.15s,
-    border-color 0.15s;
+    transform var(--dur-spring) var(--spring),
+    background var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
 }
 .bubble:active,
 .bubble.hit {
   transform: scale(0.95);
+  transition-duration: var(--dur-tap);
 }
 .bubble b,
 .bubble span {
@@ -471,12 +473,13 @@ h3 {
   color: #fff;
   font-weight: 640;
   transition:
-    transform 0.1s,
-    background 0.15s;
+    transform var(--dur-spring) var(--spring),
+    background var(--dur-fast) var(--ease);
 }
 .btn:active {
   transform: scale(0.97);
   background: var(--pen-deep);
+  transition-duration: var(--dur-tap);
 }
 .btn.green {
   background: var(--green);
@@ -517,7 +520,7 @@ h3 {
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  transition: background 0.15s;
+  transition: background var(--dur-fast) var(--ease);
 }
 .iconbtn:active {
   background: var(--sunk);
@@ -544,8 +547,8 @@ textarea {
   font-size: 16px; /* below 16px iOS zooms the page on focus */
   outline: none;
   transition:
-    border-color 0.15s,
-    box-shadow 0.15s;
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
 }
 textarea {
   min-height: 88px;
@@ -587,7 +590,7 @@ textarea:focus {
   gap: 8px;
   color: var(--ink-3);
   border-bottom: 1px dashed var(--rule-strong);
-  transition: border-color 0.15s;
+  transition: border-color var(--dur-fast) var(--ease);
 }
 .note:focus-within {
   border-bottom-color: var(--pen);
@@ -665,10 +668,10 @@ textarea:focus {
   font-size: 14px;
   box-shadow: 0 10px 30px rgba(21, 36, 44, 0.25);
   transform: translateX(-50%);
-  animation: toast-in 0.32s var(--ease);
+  animation: toast-in var(--dur-slow) var(--ease);
 }
 .toast.out {
-  animation: toast-out 0.2s ease-in forwards;
+  animation: toast-out var(--dur-fast) var(--ease-in) forwards;
 }
 .toast.still {
   animation: none;
@@ -946,7 +949,7 @@ textarea:focus {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: background 0.12s;
+  transition: background var(--dur-fast) var(--ease);
 }
 .key:nth-child(4n) {
   border-right: 0;
@@ -1037,7 +1040,7 @@ textarea:focus {
   font-variation-settings: var(--vs-column);
   font-size: 12px;
   font-weight: 650;
-  transition: all 0.25s var(--ease);
+  transition: all var(--dur) var(--ease);
 }
 .ritual li.done .step {
   background: var(--green);
@@ -1130,7 +1133,7 @@ textarea:focus {
   width: 28px;
   height: 28px;
   opacity: 0.35;
-  transition: opacity 0.15s;
+  transition: opacity var(--dur-fast) var(--ease);
 }
 @media (hover: hover) {
   .grp:hover .grp-add {
@@ -1223,7 +1226,7 @@ textarea:focus {
   color: var(--ink-3);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 0.15s;
+  transition: opacity var(--dur-fast) var(--ease);
 }
 .cnote-add:hover,
 .crow.editing .cnote-add,
@@ -1305,10 +1308,11 @@ textarea:focus {
   font-size: min(14px, calc(140px / var(--len, 1)));
   letter-spacing: -0.02em;
   white-space: nowrap;
-  transition: transform 0.1s;
+  transition: transform var(--dur-spring) var(--spring);
 }
 .avail:active {
   transform: scale(0.95);
+  transition-duration: var(--dur-tap);
 }
 .avail.pos {
   background: var(--green-wash);
@@ -1495,7 +1499,7 @@ textarea:focus {
   border-radius: var(--r-sm);
   background: none;
   text-align: left;
-  transition: background 0.12s;
+  transition: background var(--dur-fast) var(--ease);
   /* vertical scrolling stays the browser's; a horizontal drag is the row's swipe */
   touch-action: pan-y;
   -webkit-touch-callout: none;

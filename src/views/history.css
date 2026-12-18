@@ -21,7 +21,7 @@
   padding: 10px;
   border-radius: var(--r-lg);
   background: var(--sunk);
-  animation: periods-in 0.18s ease-out;
+  animation: periods-in var(--dur-fast) var(--ease);
 }
 /* Months run sideways on a phone; with a mouse they wrap, and scroll after two lines. */
 .periods .pills.scroll.months {
