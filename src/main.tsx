@@ -18,12 +18,34 @@ function refreshAfter(synced: Promise<unknown>) {
     .finally(() => (refreshing = null))
 }
 
+/** The budget stored here couldn't be read: show nothing over it (writing an empty budget would replace it). */
+function cantOpen() {
+  const app = document.getElementById('app')!
+  app.replaceChildren()
+  const box = document.createElement('div')
+  box.style.cssText = 'padding:3rem 1.5rem;text-align:center;font:inherit'
+  const p = document.createElement('p')
+  p.textContent = 'Couldn’t open your data on this device.'
+  const b = document.createElement('button')
+  b.type = 'button'
+  b.textContent = 'Retry'
+  b.className = 'btn'
+  b.addEventListener('click', () => location.reload())
+  box.append(p, b)
+  app.append(box)
+}
+
 async function boot() {
-  const { db, replayed } = await loadDB()
+  let loaded: Awaited<ReturnType<typeof loadDB>>
+  try {
+    loaded = await loadDB()
+  } catch {
+    return cantOpen()
+  }
+  const { db, replayed } = loaded
   if (db) replaceDB(db)
   startPersistence({ replayed })
 
-  void navigator.storage?.persist?.()
   render(<App />, document.getElementById('app')!)
   letGoOnTapAway()
   wholeNumbers()

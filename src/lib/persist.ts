@@ -6,14 +6,18 @@
 //   so a reload right after logging can't lose them.
 // - A different budget swapped in (joined from another device) is stored under a new epoch ('dbe'). A tab still
 //   holding the old budget can't write, journal or merge it back: it drops it and takes the new one.
+// - A failed write is retried (reopening the database when its connection was lost), and the journal is kept
+//   until the write lands; `localSave` says when this device isn't saving.
+// - A failed startup read never opens an empty budget over the real one: loadDB throws StorageError.
 
 import { createStore, get, getMany } from 'idb-keyval'
 import { hasNews, merge } from './merge'
 import { clearUndo, getDB, replaceDB, setPersistence, uid } from './store'
 import { COLLECTIONS, emptyDB, type CollectionName, type DB, type Rec } from './types'
 
-/** The store idb-keyval uses by default (where the app has always kept 'db' and 'sync'). */
-const store = createStore('keyval-store', 'keyval')
+/** The store idb-keyval uses by default (where the app has always kept 'db' and 'sync'); reopened when its connection is lost. */
+const openStore = () => createStore('keyval-store', 'keyval')
+let store = openStore()
 const TAB = Math.random().toString(36).slice(2, 10)
 const JOURNAL = 'money-in-order/journal/'
 const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('money-in-order/db') : null
@@ -38,6 +42,57 @@ interface Swapped {
   epoch: string
 }
 
+/** Whether this device is saving: 'failing' while writes to IndexedDB fail (edits live only in memory and the journal). */
+export type LocalSave = 'saved' | 'failing'
+let saveState: LocalSave = 'saved'
+const saveListeners = new Set<() => void>()
+
+/** Whether edits made here are being saved on this device. */
+export function localSave(): LocalSave {
+  return saveState
+}
+
+export function onLocalSave(fn: () => void): () => void {
+  saveListeners.add(fn)
+  return () => saveListeners.delete(fn)
+}
+
+function setSave(s: LocalSave) {
+  if (saveState === s) return
+  saveState = s
+  for (const fn of saveListeners) fn()
+}
+
+/** The startup read failed: the budget stored here couldn't be opened, so nothing may be written over it. */
+export class StorageError extends Error {}
+let blocked = false
+
+/** WebKit loses the connection to its IndexedDB server ("Connection to Indexed Database server lost"); only a new one works. */
+function lostConnection(e: unknown): boolean {
+  const name = (e as { name?: string } | null)?.name
+  return name === 'InvalidStateError' || name === 'UnknownError' || /connection|closing/i.test(String((e as Error | null)?.message ?? e))
+}
+
+function within<T>(p: Promise<T>, ms: number): Promise<T> {
+  let t: ReturnType<typeof setTimeout> | undefined
+  return Promise.race([
+    p,
+    new Promise<never>((_, reject) => (t = setTimeout(() => reject(new StorageError('IndexedDB timed out')), ms))),
+  ]).finally(() => clearTimeout(t))
+}
+
+let askedPersist = false
+/** Ask the browser not to evict this site's data (once, after something was saved). */
+function askPersist() {
+  if (askedPersist) return
+  askedPersist = true
+  try {
+    void navigator.storage?.persist?.()?.catch(() => {})
+  } catch {
+    // not offered here
+  }
+}
+
 function split(key: string): [CollectionName, string] {
   const i = key.indexOf('|')
   return [key.slice(0, i) as CollectionName, key.slice(i + 1)]
@@ -48,26 +103,46 @@ function recIn(db: DB, key: string): Rec | undefined {
   return (db[name] as Record<string, Rec> | undefined)?.[id]
 }
 
+/** A journal this big isn't worth the main-thread time while IndexedDB is saving: it has the records shortly. */
+const JOURNAL_MAX = 1_000_000
+
 function saveJournal() {
   try {
-    // A huge batch (restoring a backup) isn't worth the main-thread time; IndexedDB has it shortly.
-    if (journal.size && journal.size <= 500) localStorage.setItem(JOURNAL + TAB, JSON.stringify({ epoch, recs: [...journal] }))
-    else localStorage.removeItem(JOURNAL + TAB)
+    if (!journal.size) return localStorage.removeItem(JOURNAL + TAB)
+    const raw = JSON.stringify({ epoch, recs: [...journal] })
+    // Too big: the journal as it was stays (older edits of these records merge harmlessly). Never dropped while
+    // IndexedDB is failing: then it is the only copy of these edits.
+    if (raw.length > JOURNAL_MAX && saveState === 'saved') return
+    localStorage.setItem(JOURNAL + TAB, raw)
   } catch {
-    // storage blocked or full
+    // storage blocked or full: the journal as it was stays
   }
 }
 
-/** The saved database, plus anything a reload interrupted before it reached IndexedDB. */
+/**
+ * The saved database, plus anything a reload interrupted before it reached IndexedDB. Throws StorageError when
+ * IndexedDB is there but can't be read (an empty budget shown then would be merged over the real one).
+ */
 export async function loadDB(): Promise<{ db: DB | null; replayed: boolean }> {
   let saved: DB | undefined
-  try {
-    const [db, mark, e] = await getMany(['db', 'dbw', 'dbe'], store)
-    saved = db as DB | undefined
-    seen = mark
-    epoch = (e as string | undefined) ?? ''
-  } catch {
-    // IndexedDB unavailable (private mode): run in memory.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const [db, mark, e] = await within(getMany(['db', 'dbw', 'dbe'], store), 8000)
+      saved = db as DB | undefined
+      seen = mark
+      epoch = (e as string | undefined) ?? ''
+      break
+    } catch (e) {
+      if (attempt === 0) {
+        // Often a lost or stuck connection: a new one usually works.
+        store = openStore()
+        continue
+      }
+      // No IndexedDB at all: nothing can be stored here, so run in memory.
+      if (typeof indexedDB === 'undefined') break
+      blocked = true
+      throw new StorageError(String((e as Error)?.message ?? e))
+    }
   }
   const extra = journaled((k, raw) => replayed.set(k, raw))
   const news = !!extra && hasNews(saved ?? emptyDB(), extra)
@@ -106,6 +181,9 @@ function journaled(each?: (key: string, raw: string) => void): DB | null {
  * different budget, what it stored (and writes nothing).
  */
 function write(db: DB, e: string, fresh: boolean): Promise<{ news?: DB; swapped?: Swapped }> {
+  // The mark of the data this snapshot was taken from: a pull that takes in another tab's write after this moment
+  // moves `seen`, but this snapshot still lacks that write.
+  const from = seen
   return store('readwrite', (os) => {
     return new Promise<{ news?: DB; swapped?: Swapped }>((resolve, reject) => {
       const out: { news?: DB; swapped?: Swapped } = {}
@@ -121,7 +199,7 @@ function write(db: DB, e: string, fresh: boolean): Promise<{ news?: DB; swapped?
         const v = os.get('dbe')
         v.onsuccess = () => {
           const era = (v.result as string | undefined) ?? ''
-          if (era === e && t.result === seen) return put(db)
+          if (era === e && t.result === from) return put(db)
           // Someone else wrote last (another tab, or an earlier session): keep their records too.
           const g = os.get('db')
           g.onsuccess = () => {
@@ -151,6 +229,7 @@ function adopt(other: Swapped) {
 /** Take in what another tab saved. */
 async function pull() {
   const e = epoch
+  const was = seen
   try {
     if ((await get('dbw', store)) !== seen) {
       const [stored, mark, era] = await getMany(['db', 'dbw', 'dbe'], store)
@@ -158,7 +237,9 @@ async function pull() {
       if (fresh || epoch !== e) return
       if ((era ?? '') !== epoch) return adopt({ db: stored as DB | undefined, mark, epoch: era ?? '' })
       if (stored && hasNews(getDB(), stored)) replaceDB(merge(getDB(), stored))
-      seen = mark
+      // A write of this tab began meanwhile: it set its own mark, and a snapshot it took before this merge must
+      // still merge with what is stored (see write), so the mark it expects stays.
+      if (seen === was) seen = mark
     }
   } catch {
     // IndexedDB unavailable
@@ -175,16 +256,21 @@ export function startPersistence(opts: { replayed: boolean }) {
   let pending: DB | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
   let last: Promise<void> = Promise.resolve()
+  let failures = 0
   const flush = (): Promise<void> => {
     if (timer) clearTimeout(timer)
     timer = null
-    if (!pending) return last
+    // The stored budget couldn't be read: writing now would replace it.
+    if (!pending || blocked) return last
     const snap = pending
     const e = epoch
     const f = fresh
     pending = null
     last = write(snap, e, f).then(
       ({ news, swapped }) => {
+        failures = 0
+        setSave('saved')
+        askPersist()
         // Swapped meanwhile: this snapshot's budget is gone.
         if (epoch !== e) return
         if (swapped) return adopt(swapped)
@@ -200,8 +286,18 @@ export function startPersistence(opts: { replayed: boolean }) {
         if (news) replaceDB(merge(getDB(), news))
         channel?.postMessage(1)
       },
-      () => {
-        // Not saved (storage full or unavailable): the journal keeps the latest records.
+      (err) => {
+        // Not saved (storage full, or the connection lost): the journal keeps the records; try again, with a
+        // new connection when the old one is gone. A newer snapshot waiting already holds everything this one does.
+        if (epoch !== e) return
+        // A lost connection never works again; a failed open (idb-keyval keeps its rejection) neither: start afresh.
+        if (lostConnection(err) || failures >= 1) store = openStore()
+        failures++
+        setSave('failing')
+        saveJournal()
+        pending ??= snap
+        if (timer) clearTimeout(timer)
+        timer = setTimeout(flush, Math.min(30_000, 250 * 2 ** failures))
       },
     )
     return last
@@ -212,8 +308,8 @@ export function startPersistence(opts: { replayed: boolean }) {
       if (timer) clearTimeout(timer)
       timer = setTimeout(flush, 250)
     },
-    wrote(name, rec) {
-      journal.set(`${name}|${rec.id}`, rec)
+    wrote(recs) {
+      for (const [name, rec] of recs) journal.set(`${name}|${rec.id}`, rec)
       saveJournal()
     },
     flush,

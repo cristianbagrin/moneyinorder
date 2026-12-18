@@ -126,18 +126,42 @@ export function mergeRec<T extends Rec>(a: T, b: T): T {
   const stamps = new Map<string, number>()
   let isA = u === a.u && !d === !a.d && base === ba
   let isB = u === b.u && !d === !b.d && base === bb
-  for (const k of keys) {
+  const take = (k: string, takeA: boolean) => {
     const sa = stampOf(a, k)
     const sb = stampOf(b, k)
     const va = (a as unknown as Row)[k]
     const vb = (b as unknown as Row)[k]
-    const takeA = sa !== sb ? sa > sb : same(va, vb) || rank(va) >= rank(vb)
     const s = takeA ? sa : sb
     const v = takeA ? va : vb
     values.set(k, v)
     stamps.set(k, s)
     if (isA && (s !== sa || !same(v, va))) isA = false
     if (isB && (s !== sb || !same(v, vb))) isB = false
+  }
+  // Fields that belong together come from one side as a unit when each side wrote them together (as edit does):
+  // the newer write wins, and a tie goes to one write for all of them, never one's amount with another's currency.
+  const done = new Set<string>()
+  for (const g of TOGETHER) {
+    const ks = g.filter((k) => keys.has(k))
+    if (ks.length < 2) continue
+    const ga = stampOf(a, ks[0])
+    const gb = stampOf(b, ks[0])
+    if (!ks.every((k) => stampOf(a, k) === ga && stampOf(b, k) === gb)) continue
+    const ra = ks.map((k) => rank((a as unknown as Row)[k])).join('\n')
+    const rb = ks.map((k) => rank((b as unknown as Row)[k])).join('\n')
+    const takeA = ga !== gb ? ga > gb : ra >= rb
+    for (const k of ks) {
+      take(k, takeA)
+      done.add(k)
+    }
+  }
+  for (const k of keys) {
+    if (done.has(k)) continue
+    const sa = stampOf(a, k)
+    const sb = stampOf(b, k)
+    const va = (a as unknown as Row)[k]
+    const vb = (b as unknown as Row)[k]
+    take(k, sa !== sb ? sa > sb : same(va, vb) || rank(va) >= rank(vb))
   }
   if (isA) return a
   if (isB) return b

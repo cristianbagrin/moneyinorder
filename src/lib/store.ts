@@ -31,8 +31,8 @@ type ChangeListener = (since: number) => void
 
 export interface Persistence {
   save(db: DB): void
-  /** a record was just written here (called synchronously, before save) */
-  wrote?(name: CollectionName, rec: Rec): void
+  /** the records one commit just wrote here (called synchronously, once per commit, before save) */
+  wrote?(recs: [CollectionName, Rec][]): void
   /** write what's pending now */
   flush?(): Promise<void>
   /** take in what other tabs saved */
@@ -59,6 +59,15 @@ export function uid(): ID {
 /** Monotonic timestamp so two edits in the same millisecond still order correctly. */
 function stamp(): number {
   lastStamp = Math.max(Date.now(), lastStamp + 1)
+  return lastStamp
+}
+
+/**
+ * A time every edit made here from now on is stamped after, even if the clock steps back (sync marks what it
+ * uploads with it: the records stamped after the mark are the ones still to send). `atLeast`: a mark taken earlier.
+ */
+export function clockMark(atLeast = 0): number {
+  lastStamp = Math.max(Date.now(), lastStamp, atLeast)
   return lastStamp
 }
 
@@ -267,6 +276,7 @@ export function commit(patch: Patch, asStamped = false) {
     }
     next[name] = coll
   }
+  if (!written.length) return
   // Only edits to categories or groups, or money put on a deleted category, can leave something dangling.
   const cats = next.cats as DB['cats']
   const risky = written.some(([name, r]) => name === 'cats' || name === 'groups' || cats[(r as Txn).cat]?.d)
@@ -274,9 +284,8 @@ export function commit(patch: Patch, asStamped = false) {
   // What the repair brought back is stamped just after its deletion: the next edit must come later still,
   // or an edit to it would tie with the same repair made on another device and could lose.
   if (risky) for (const r of [...Object.values(db.cats), ...Object.values(db.groups)] as Rec[]) if (r.u > lastStamp) lastStamp = r.u
-  for (const [name, r] of written) persistence?.wrote?.(name, r)
+  persistence?.wrote?.(written)
   emit()
-  if (!written.length) return
   let since = Infinity
   for (const [, r] of written) if (r.u < since) since = r.u
   for (const fn of changeListeners) fn(since)
