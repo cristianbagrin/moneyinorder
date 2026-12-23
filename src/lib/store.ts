@@ -216,6 +216,9 @@ function revert(to: Map<string, Rec | null>, from: Map<string, Rec | null>) {
         if (w[k] === undefined) delete next[k]
         else next[k] = w[k]
       }
+      // Amounts put back are in the budget currency they were written in (it may have changed since: see repair).
+      const money = IN_BC[name as CollectionName]
+      if (money?.some((k) => !same(w[k], h[k])) && w.bc !== undefined) next.bc = w.bc
       if (!want.d !== !had.d) {
         if (want.d) next.d = 1
         else delete next.d
@@ -284,7 +287,9 @@ export function commit(patch: Patch, asStamped = false) {
   // Only edits to categories or groups, money put on a deleted category, or new settings or rates (amounts
   // waiting for a rate, see repair) can leave something to repair.
   const cats = next.cats as DB['cats']
-  const risky = written.some(([name, r]) => name === 'cats' || name === 'groups' || name === 'meta' || cats[(r as Txn).cat]?.d)
+  const risky = written.some(
+    ([name, r]) => name === 'cats' || name === 'groups' || name === 'meta' || cats[(r as Txn).cat]?.d || ((r as Txn).bc ?? bc) !== bc,
+  )
   const before = next as unknown as DB
   db = risky ? repair(before) : before
   // What the repair wrote is stamped just after the record's last write: the next edit must come later still,

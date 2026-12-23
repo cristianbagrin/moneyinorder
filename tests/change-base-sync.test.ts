@@ -147,3 +147,12 @@ it('undoing a change of currency puts every amount and tag back', () => {
   for (const t of live(after.txns)) expect([t.base, t.bc]).toEqual([before.txns[t.id].base, 'TWD'])
   for (const a of live(after.assigns)) expect([a.amt, a.bc]).toEqual([before.assigns[a.id].amt, 'TWD'])
 })
+
+it('undoing an edit made before a change of currency puts back the amount, converted', () => {
+  const salary = txnBy(shared, 'salary')
+  S.undoable('edit', () => S.updateTxn(salary.id, { amt: 9600000 }))
+  S.changeBase('USD')
+  expect(S.getDB().txns[salary.id]).toMatchObject({ base: 300000, bc: 'USD' })
+  S.undo()
+  expect(S.getDB().txns[salary.id]).toMatchObject({ amt: 6400000, base: 200000, bc: 'USD' })
+})
