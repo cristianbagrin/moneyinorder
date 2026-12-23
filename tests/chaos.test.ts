@@ -1403,7 +1403,8 @@ async function runSeed(seed: number): Promise<{ fails: string[]; fingerprint: st
   // every entry's base amount is in the budget's currency (not in one it had before a change of currency)
   const st = settingsOf(ref)
   for (const x of live(ref.txns)) {
-    if (x.kind === 'move' || Math.abs(x.amt) < 1000) continue
+    // Income and corrections are left out: a change of currency puts what the plan's sums moved by on the latest of them.
+    if (x.kind || x.cat === RTA || Math.abs(x.amt) < 1000) continue
     const want = convert(x.amt, x.cur, st.base, st.rates, st.base)
     const ratio = x.base / want
     if (!(ratio > 0.5 && ratio < 2)) fails.push(`txns|${x.id}: ${x.amt} ${x.cur} counts as ${x.base} ${st.base} (about ${want} expected)`)
