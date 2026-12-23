@@ -487,13 +487,10 @@ function evenOut(txns: Txn[], assigns: Assign[], f: (v: number) => number, next:
   }
   const drift = rtaNow - f(rtaWas)
   if (!drift) return
-  // the latest income or correction that is not in the new currency itself (those stay exactly their amount)
-  let fix: Txn | undefined
-  for (const t of txns) {
-    if (t.d || t.cat !== RTA || t.kind === 'move' || t.cur === next) continue
-    if (!fix || t.date > fix.date || (t.date === fix.date && t.u > fix.u)) fix = t
-  }
-  if (fix) fix.base -= drift
+  // Its own exchange-rate entry, never folded into an income entry: entries already in the new currency count at
+  // their own amount, so the drift can be far more than rounding, and an income entry carrying it could flip sign
+  // or move with it into a category.
+  txns.push({ id: uid(), u: 0, date: isoDate(), cat: RTA, amt: -drift, cur: next, base: -drift, bc: next, kind: 'fx', note: 'Exchange rates' })
 }
 
 export function toBase(amt: number, from: string, rates: Rates = settings().rates): number {

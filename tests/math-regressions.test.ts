@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { balances } from '../src/lib/accounts'
 import { monthView } from '../src/lib/budget'
 import { calcPress } from '../src/lib/calc'
@@ -146,6 +146,12 @@ describe('switching the budget currency', () => {
     expect(after.cats.filter((c) => c.available !== 0).map((c) => c.cat.name)).toEqual([])
   })
   it('every category keeps its old available converted once, and the money adds up', () => {
+    // the switch happens on a day in the month looked at (its exchange-rate entry is dated today)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 10, 20, 12))
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
     const cs = cats().slice(0, 5)
     S.addTxn({ date: '2026-10-01', cat: RTA, amt: 7777700, cur: 'TWD' })
     S.addTxn({ date: '2026-11-01', cat: RTA, amt: 1234, cur: 'USD' })
@@ -167,6 +173,10 @@ describe('switching the budget currency', () => {
     expect(v.readyToAssign).toBe(conv(rtaBefore))
     const total = live(S.getDB().txns).reduce((s, t) => s + t.base, 0)
     expect(total).toBe(v.readyToAssign + v.available)
+    // the drift is an entry of its own: the income entries are just converted
+    const income = live(S.getDB().txns).filter((t) => t.cat === RTA)
+    expect(income.find((t) => t.amt === 7777700)!.base).toBe(conv(7777700))
+    expect(income.filter((t) => t.kind === 'fx')).toHaveLength(1)
   })
   it('an entry in the new budget currency is exactly its amount, also after an edit', () => {
     const c = cats()[0]
