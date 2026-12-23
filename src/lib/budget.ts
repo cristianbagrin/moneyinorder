@@ -15,7 +15,17 @@ export function settingsOf(db: DB): Settings {
   // Rates have their own record, so a background refresh never rewrites the user's settings.
   // Budgets saved before that (or by an older app version) still carry them in the settings record.
   const t = db.meta.rates
-  return t && !t.d && t.table?.base === s.base ? { ...s, rates: t.table.rates, ratesAt: t.table.at } : s
+  if (!t || t.d || !t.table) return s
+  if (t.table.base === s.base) return { ...s, rates: t.table.rates, ratesAt: t.table.at }
+  // Rates written for another budget currency (a device that hadn't heard of a change of currency refreshed them,
+  // or the change was undone after a refresh elsewhere): the settings' own, written with the change, come first;
+  // without any (a change undone puts back the settings from before rates had their own record), they are still
+  // good, restated against this currency when they price it.
+  const per = t.table.rates[s.base]
+  if (Object.keys(s.rates ?? {}).length || !(per > 0)) return s
+  const rates: Record<string, number> = { [t.table.base]: Number((1 / per).toPrecision(10)) }
+  for (const [c, v] of Object.entries(t.table.rates)) if (c !== s.base) rates[c] = Number((v / per).toPrecision(10))
+  return { ...s, rates, ratesAt: t.table.at }
 }
 
 /** Precomputed sums over the whole database. Rebuilt whenever the database changes. */
