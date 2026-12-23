@@ -381,7 +381,8 @@ export function changeBase(next: string): boolean {
   const r = s.rates[next]
   if (!r) return false
   // Rounded the same way up and down, so −x and x stay opposites (a category spent to zero stays zero).
-  const f = (v: number) => Math.sign(v) * Math.round(Math.abs(v) / r) || 0
+  // (zero stays the zero it was: a -0 turned 0 would rewrite the record, and undo can't tell them apart)
+  const f = (v: number) => (v === 0 ? v : Math.sign(v) * Math.round(Math.abs(v) / r) || 0)
   // Convert every stored amount at the same rate, so the plan's balances don't shift.
   // An entry made in the new budget currency is simply its own amount.
   const txns = Object.values(db.txns).map((t) => ({ ...t, base: t.kind === 'move' ? 0 : t.cur === next ? t.amt : f(t.base), bc: next }))

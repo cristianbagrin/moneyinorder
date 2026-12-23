@@ -249,7 +249,7 @@ function rebase(db: DB): DB {
   const s = settingsOf(db)
   const to = s.base
   const factor = (from: string | undefined): number | null => (from === undefined || from === to ? null : rateOf(from, s.rates, to))
-  const fx = (v: number, r: number) => Math.sign(v) * Math.round(Math.abs(v) * r) || 0
+  const fx = (v: number, r: number) => (v === 0 ? v : Math.sign(v) * Math.round(Math.abs(v) * r) || 0)
   let out: DB | null = null
   const put = <K extends 'txns' | 'assigns' | 'counts' | 'cats'>(name: K, r: DB[K][ID], next: DB[K][ID]) => {
     out ??= { ...db }
