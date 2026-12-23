@@ -70,6 +70,8 @@ export interface SyncConfig {
   from?: number
   /** the server may lack more than the records written since `mark`: upload everything next time */
   full?: boolean
+  /** each tab's unsent edits (saved on this device): tab -> when the oldest was made (see takeOver) */
+  unsent?: Record<string, number>
 }
 
 export interface VaultReply {
@@ -290,14 +292,50 @@ function durable(c: SyncConfig): SyncConfig {
   return d ? { ...c, rev: d.rev, seen: d.seen } : c
 }
 
+const TAB = Math.random().toString(36).slice(2, 10)
+/** When the oldest edit made in this tab and not yet uploaded was made (null: none). */
+let own: number | null = null
+/** The other tabs' unsent edits this tab took over (see takeOver): tab -> when, as they saved it. */
+let taken: Record<string, number> = {}
+
+/**
+ * Edits another tab saved on this device and hasn't uploaded yet. This tab takes them in as already sent (another
+ * tab's), so if that tab is closed before it uploads them, nobody would: this tab sends them too.
+ */
+function takeOver(c: SyncConfig, saved: SyncConfig | null | undefined) {
+  if (saved?.code !== c.code || epochOf(saved) !== epochOf(c)) return
+  for (const [tab, t] of Object.entries(saved.unsent ?? {})) {
+    if (tab === TAB) continue
+    taken[tab] = t
+    if (!c.dirty || !c.since) c.since = Date.now()
+    c.dirty = true
+    if (t - OVERLAP < (c.from ?? Infinity)) c.from = t - OVERLAP
+  }
+}
+
+/** The other tabs' unsent edits as this tab saves them: its own, and the ones an upload of this tab sent are gone. */
+function unsentFor(saved: SyncConfig | null | undefined, sent: number | null): Record<string, number> | undefined {
+  const p = { ...(saved?.unsent ?? {}) }
+  // Saved to this device well before the upload began (it pulled them in then): sent with it.
+  if (sent !== null) for (const [tab, t] of Object.entries(taken)) if (p[tab] === t && t < sent - OVERLAP) delete p[tab]
+  if (own === null) delete p[TAB]
+  else p[TAB] = Math.min(p[TAB] ?? Infinity, own)
+  return Object.keys(p).length ? p : undefined
+}
+
 /** Save this tab's sync state, unless another tab has turned sync off or joined another budget meanwhile: then follow that. */
-async function saveCfg() {
+async function saveCfg(sent: number | null = null) {
   const c = cfg
   if (!c) return
   let mine = true
   await update<SyncConfig | null>('sync', (saved) => {
     mine = saved?.code === c.code && epochOf(saved) === epochOf(c)
-    return mine ? durable(c) : (saved ?? null)
+    if (!mine) return saved ?? null
+    const unsent = unsentFor(saved, sent)
+    const out = { ...durable(c) }
+    if (unsent) out.unsent = unsent
+    else delete out.unsent
+    return out
   })
   if (!mine) await follow()
 }
@@ -318,7 +356,11 @@ async function follow() {
   } catch {
     return
   }
-  if (cfg !== was || (saved?.code === was?.code && epochOf(saved) === epochOf(was))) return
+  if (cfg !== was) return
+  if (saved?.code === was?.code && epochOf(saved) === epochOf(was)) {
+    if (was) takeOver(was, saved)
+    return
+  }
   if (!saved?.code) {
     cfg = null
     keys = null
@@ -330,6 +372,8 @@ async function follow() {
   if (cfg !== was) return
   cfg = saved
   keys = k
+  taken = {}
+  takeOver(saved, saved)
   // Edits from now on must be stamped after the last upload's mark, even if the clock stepped back since.
   clockMark(saved.mark)
   setState('idle')
@@ -338,6 +382,8 @@ async function follow() {
 async function syncOnce(): Promise<void> {
   // The sync state other tabs stored (if reading it fails or hangs, this tab's own still holds).
   await local(follow()).catch(() => {})
+  // And what they saved: edits a tab closed before saving are left in its journal, and only this tab sends them now.
+  await local(pullNow()).catch(() => {})
   const c = cfg
   const k = keys
   // Sync only the budget this code belongs to: a tab still holding a replaced one waits until it has taken the new one.
@@ -356,6 +402,8 @@ async function syncOnce(): Promise<void> {
   if (!stored.has(c)) stored.set(c, { rev: c.rev, seen: c.seen })
   try {
     let done = false
+    /** when the upload that went through began */
+    let sent: number | null = null
     /** the vault refused a write as moved (410): the next pull must say where, or this budget can't sync here */
     let refused = false
     for (let attempt = 0; attempt < 4 && !done; attempt++) {
@@ -454,10 +502,13 @@ async function syncOnce(): Promise<void> {
       }
       c.mark = mark
       done = true
+      sent = mark
       if (getDB() === snapshot) {
         markClean()
         delete c.from
+        own = null
       } else {
+        own = Math.min(mark, c.from ?? Infinity)
         c.since = Date.now()
         again = true
       }
@@ -472,7 +523,7 @@ async function syncOnce(): Promise<void> {
       if (gone()) return
       stored.set(c, { rev: c.rev, seen: c.seen })
     }
-    await local(saveCfg())
+    await local(saveCfg(sent))
     if (cfg === c) setState('idle')
   } catch (e) {
     if (gone()) return
@@ -534,6 +585,7 @@ function wire() {
     if (!cfg) return
     const was = cfg.dirty
     markDirty()
+    own = Math.min(own ?? Infinity, since, Date.now())
     // Written with an older time (a repeating payment logged for earlier today, an edit another tab left behind):
     // the next change reaches back for it.
     if (since < Date.now() - OVERLAP && since < (cfg.from ?? Infinity)) cfg.from = since
