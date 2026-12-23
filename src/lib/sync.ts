@@ -276,6 +276,20 @@ function epochOf(c: SyncConfig | null | undefined): string {
   return c?.epoch ?? ''
 }
 
+/**
+ * The server's state (revision and changes) a sync state may claim this device holds when it is saved: what the
+ * budget stored on this device holds, which can be behind what this tab holds in memory (its write failed, or
+ * hasn't run yet). Saved as held in memory, a reopened tab missing those records would think it has them, and
+ * its next snapshot would drop them from the server. Missing: the sync state's own (read as stored).
+ */
+const stored = new WeakMap<SyncConfig, Pick<SyncConfig, 'rev' | 'seen'>>()
+
+/** The sync state as it may be saved (see stored). */
+function durable(c: SyncConfig): SyncConfig {
+  const d = stored.get(c)
+  return d ? { ...c, rev: d.rev, seen: d.seen } : c
+}
+
 /** Save this tab's sync state, unless another tab has turned sync off or joined another budget meanwhile: then follow that. */
 async function saveCfg() {
   const c = cfg
@@ -283,7 +297,7 @@ async function saveCfg() {
   let mine = true
   await update<SyncConfig | null>('sync', (saved) => {
     mine = saved?.code === c.code && epochOf(saved) === epochOf(c)
-    return mine ? c : (saved ?? null)
+    return mine ? durable(c) : (saved ?? null)
   })
   if (!mine) await follow()
 }
@@ -338,6 +352,8 @@ async function syncOnce(): Promise<void> {
     return
   }
   setState('syncing')
+  // Until this sync's data is saved here, the sync state is saved claiming only what it held before (see stored).
+  if (!stored.has(c)) stored.set(c, { rev: c.rev, seen: c.seen })
   try {
     let done = false
     /** the vault refused a write as moved (410): the next pull must say where, or this budget can't sync here */
@@ -451,6 +467,11 @@ async function syncOnce(): Promise<void> {
       c.last = Date.now()
       failed = 0
     } else schedule(Math.min(5000 * 2 ** failed++, 10 * 60_000)) // other devices kept writing first: try again in a moment
+    // What the server holds is held on this device too only once this tab's budget is saved here.
+    if (await local(persistNow())) {
+      if (gone()) return
+      stored.set(c, { rev: c.rev, seen: c.seen })
+    }
     await local(saveCfg())
     if (cfg === c) setState('idle')
   } catch (e) {

@@ -33,8 +33,8 @@ export interface Persistence {
   save(db: DB): void
   /** the records one commit just wrote here (called synchronously, once per commit, before save) */
   wrote?(recs: [CollectionName, Rec][]): void
-  /** write what's pending now */
-  flush?(): Promise<void>
+  /** write what's pending now; resolves false when that write (or the last one, with nothing pending) didn't land */
+  flush?(): Promise<boolean | void>
   /** take in what other tabs saved */
   pull?(): Promise<void>
   /** the next save is a different budget (see swapDB): store it as is, under a new epoch */
@@ -101,9 +101,12 @@ export function setPersistence(p: Persistence | null) {
   persistence = p
 }
 
-/** Resolves once everything so far is saved on this device. */
-export function persistNow(): Promise<void> {
-  return persistence?.flush?.() ?? Promise.resolve()
+/**
+ * Resolves once everything so far is saved on this device, or once saving it failed: true when it is saved (or
+ * there is nothing to save it in), false when it isn't.
+ */
+export async function persistNow(): Promise<boolean> {
+  return (await persistence?.flush?.()) !== false
 }
 
 /** Replace the whole database (startup load, sync merge, restore from backup). */
