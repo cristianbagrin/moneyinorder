@@ -21,11 +21,23 @@ export type Stamps = Record<string, number>
 /** Pseudo-category for income and anything else that feeds "Ready to Assign". */
 export const RTA = 'rta'
 
-export type Target =
+export type Target = (
   | { kind: 'monthly'; amount: number } // have this much each month: what's left over counts toward it, overspending is made up
   | { kind: 'topup'; amount: number } // add this much every month, whatever came over
   | { kind: 'refill'; amount: number } // the old name of 'topup', read as it (see buildIndex)
   | { kind: 'goal'; amount: number; by?: Month } // reach this total, optionally by a month
+) & {
+  /** the budget currency `amount` is in (see BC) */
+  bc?: string
+}
+
+/**
+ * `bc` on a record that holds amounts in the budget currency names the currency they are in: the budget currency
+ * when it was written. A device that changed the budget currency converts everything it holds, but another device
+ * may still write in the old one (offline, or not synced yet); after a merge, repair() converts what is tagged with
+ * another currency than the budget's. A record without it (written before tags existed) is in the budget currency.
+ */
+export type BC = string
 
 export interface Group extends Rec {
   name: string
@@ -57,6 +69,8 @@ export interface Txn extends Rec {
   cur: string
   /** the same amount in the base currency at the rate of the day; this is what the budget uses */
   base: number
+  /** the currency `base` is in (see BC) */
+  bc?: BC
   note?: string
   /**
    * start = opening balance, adj = correction found while counting, fx = exchange-rate drift,
@@ -98,6 +112,8 @@ export interface Assign extends Rec {
   m: Month
   cat: ID
   amt: number
+  /** the currency `amt` is in (see BC) */
+  bc?: BC
 }
 
 /** A place where money lives. Balances are only recorded when you count. */
@@ -128,6 +144,8 @@ export interface Count extends Rec {
   expected: number
   /** accounts not typed in this count: their balance was carried over from what was known */
   carried?: ID[]
+  /** the currency `total`, `expected` and `rates` are in (see BC) */
+  bc?: BC
 }
 
 /** Monthly reflection. id = month */
