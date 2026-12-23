@@ -619,6 +619,9 @@ function followLatest(t: Txn): Repeat[] {
   return [next]
 }
 
+/** The id of the repeat made from an entry (older repeats have random ids). */
+export const repeatIdOf = (txnId: ID): ID => `r.${txnId}`
+
 /** The repeat an entry belongs to, while it still repeats. */
 export function repeatOf(t: Txn): Repeat | null {
   const r = t.rep ? db.repeats[t.rep] : undefined
@@ -642,7 +645,9 @@ export function setRepeat(txnId: ID, every: Repeat['every'] | null) {
     return
   }
   const now = isoDate()
-  const rep: Repeat = { id: uid(), u: 0, every, from: t.date, after: t.date > now ? t.date : now, ...copyOf(t) }
+  // One id per entry: two devices that each make the same entry repeat before hearing of the other make one
+  // repeat (the newer choice wins), never two that both log it. Started again after a stop, it is that one again.
+  const rep: Repeat = { id: repeatIdOf(t.id), u: 0, every, from: t.date, after: t.date > now ? t.date : now, ...copyOf(t) }
   for (const k of ['note', 'acct', 'src'] as const) if (rep[k] === undefined) delete rep[k]
   commit({ repeats: [rep], txns: [{ ...t, rep: rep.id }] })
 }
