@@ -16,7 +16,7 @@ const OWN = new Set(['id', 'u', 'd', 'f'])
  * A record holds at most two fields of only one group: an entry's amount, currency, base amount and the
  * currency that is in; a count's totals, rates and their currency; the settings' budget currency and its rates.
  */
-const TOGETHER = [
+export const TOGETHER = [
   ['amt', 'cur', 'base', 'bc'],
   ['total', 'expected', 'rates', 'bc'],
   ['base', 'rates'],

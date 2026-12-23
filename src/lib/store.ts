@@ -1,7 +1,7 @@
 import { balances, investmentsInPlan } from './accounts'
 import { buildIndex, DEFAULT_SETTINGS, monthView, settingsOf, type Index } from './budget'
 import { isoDate } from './dates'
-import { edit, repair, same } from './merge'
+import { edit, repair, same, TOGETHER } from './merge'
 import { convert, tryConvert, type Rates } from './money'
 import { active, occurrences, repeatsOf } from './repeat'
 import {
@@ -214,14 +214,23 @@ function revert(to: Map<string, Rec | null>, from: Map<string, Rec | null>) {
       next = { ...cur }
       const w = want as unknown as Row
       const h = had as unknown as Row
+      const c = cur as unknown as Row
+      // Fields written together (an amount, its currency and base amount), one of which another edit changed since
+      // and this one wouldn't put back: putting back the others would mix two writes (an amount with another one's
+      // base), so that newer edit stands. (A budget currency changed since is handled below.)
+      const keep = new Set<string>()
+      for (const g of TOGETHER) {
+        if (!g.some((k) => !same(w[k], h[k]))) continue
+        if (g.some((k) => k !== 'bc' && same(w[k], h[k]) && !same(c[k], h[k]))) for (const k of g) keep.add(k)
+      }
       for (const k of new Set([...Object.keys(w), ...Object.keys(h)])) {
-        if (k === 'id' || k === 'u' || k === 'd' || k === 'f' || same(w[k], h[k])) continue
+        if (k === 'id' || k === 'u' || k === 'd' || k === 'f' || keep.has(k) || same(w[k], h[k])) continue
         if (w[k] === undefined) delete next[k]
         else next[k] = w[k]
       }
       // Amounts put back are in the budget currency they were written in (it may have changed since: see repair).
       const money = IN_BC[name as CollectionName]
-      if (money?.some((k) => !same(w[k], h[k])) && w.bc !== undefined) next.bc = w.bc
+      if (money?.some((k) => !keep.has(k) && !same(w[k], h[k])) && w.bc !== undefined && !keep.has('bc')) next.bc = w.bc
       if (!want.d !== !had.d) {
         if (want.d) next.d = 1
         else delete next.d
