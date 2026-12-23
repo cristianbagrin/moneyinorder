@@ -4,7 +4,7 @@ import { emptyDB, type DB, type Txn } from '../src/lib/types'
 // Saving on this device when IndexedDB misbehaves: failed writes, a failed startup read, a pull racing a write,
 // and what one commit costs. Each tab has its own copy of the app's modules over a stand-in IndexedDB per device.
 
-type Device = { kv: Map<string, unknown>; queue: Promise<unknown>; fail?: boolean; failReads?: number }
+type Device = { kv: Map<string, unknown>; queue: Promise<unknown>; fail?: boolean; failReads?: number; failWrites?: number }
 const devices = new Map<string, Device>()
 
 function deviceOf(name: string): Device {
@@ -35,7 +35,7 @@ function idbOf(dev: Device) {
     set: (k: string, v: unknown) => now(() => void dev.kv.set(k, clone(v))),
     update: (k: string, f: (v: unknown) => unknown) => now(() => void dev.kv.set(k, clone(f(clone(dev.kv.get(k)))))),
     createStore: () => (_mode: string, callback: (os: unknown) => unknown) =>
-      dev.fail
+      dev.fail || (dev.failWrites && dev.failWrites-- > 0)
         ? Promise.reject(lost())
         : run(() => {
             const reqs: (() => void)[] = []
@@ -163,6 +163,28 @@ describe('IndexedDB writes failing', () => {
     expect(ids(stored('f2'))).toContain('x')
     expect(heard).toEqual(['failing', 'saved'])
     expect([...local.keys()].filter((k) => k.startsWith('money-in-order/journal/'))).toEqual([])
+  })
+})
+
+describe('a failed write retried after a later one landed', () => {
+  it('never writes its older snapshot over the newer one', async () => {
+    seed('f3', budget('H'))
+    const t1 = await tab('f3')
+    // The first write fails, the one right behind it (holding both edits) lands.
+    deviceOf('f3').failWrites = 1
+    t1.S.commit({ txns: [txn('first', 'cH')] })
+    const w1 = t1.S.persistNow()
+    t1.S.commit({ txns: [txn('second', 'cH')] })
+    const w2 = t1.S.persistNow()
+    await Promise.all([w1, w2])
+    expect(ids(stored('f3'))).toEqual(['first', 'second', 'tH'])
+    // The retry of the failed write comes later: it must not take 'second' back out.
+    await wait(1200)
+    await t1.S.persistNow()
+    expect(ids(stored('f3'))).toEqual(['first', 'second', 'tH'])
+    // The tab is closed: the next launch still has both.
+    const t2 = await tab('f3')
+    expect(ids(t2.S.getDB())).toEqual(['first', 'second', 'tH'])
   })
 })
 
