@@ -255,13 +255,15 @@ async function pull() {
 export function startPersistence(opts: { replayed: boolean }) {
   let pending: DB | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
-  let last: Promise<void> = Promise.resolve()
+  /** the last write: whether it landed */
+  let last: Promise<boolean> = Promise.resolve(true)
   let failures = 0
-  const flush = (): Promise<void> => {
+  const flush = (): Promise<boolean> => {
     if (timer) clearTimeout(timer)
     timer = null
     // The stored budget couldn't be read: writing now would replace it.
-    if (!pending || blocked) return last
+    if (blocked) return Promise.resolve(false)
+    if (!pending) return last
     const snap = pending
     const e = epoch
     const f = fresh
@@ -272,8 +274,11 @@ export function startPersistence(opts: { replayed: boolean }) {
         setSave('saved')
         askPersist()
         // Swapped meanwhile: this snapshot's budget is gone.
-        if (epoch !== e) return
-        if (swapped) return adopt(swapped)
+        if (epoch !== e) return false
+        if (swapped) {
+          adopt(swapped)
+          return false
+        }
         if (f) fresh = false
         for (const [key, rec] of journal) if (recIn(snap, key)?.u === rec.u) journal.delete(key)
         saveJournal()
@@ -285,13 +290,14 @@ export function startPersistence(opts: { replayed: boolean }) {
         replayed.clear()
         if (news) replaceDB(merge(getDB(), news))
         channel?.postMessage(1)
+        return true
       },
       (err) => {
         // Not saved (storage full, or the connection lost): the journal keeps the records; try again, with a
         // new connection when the old one is gone. The retry writes the budget as it is now, never this older
         // snapshot: a write behind this one may have landed meanwhile, and the snapshot would go over it (its mark
         // is the newest), taking that write's edits back out.
-        if (epoch !== e) return
+        if (epoch !== e) return false
         // A lost connection never works again; a failed open (idb-keyval keeps its rejection) neither: start afresh.
         if (lostConnection(err) || failures >= 1) store = openStore()
         failures++
@@ -300,6 +306,7 @@ export function startPersistence(opts: { replayed: boolean }) {
         pending ??= getDB()
         if (timer) clearTimeout(timer)
         timer = setTimeout(flush, Math.min(30_000, 250 * 2 ** failures))
+        return false
       },
     )
     return last
