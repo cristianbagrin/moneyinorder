@@ -8,9 +8,14 @@ const env = vi.hoisted(() => ({
   kv: new Map<string, unknown>(),
   requests: [] as { method: string; status: number }[],
   override: null as null | ((method: string) => Response | null),
+  /** reads of IndexedDB fail (a lost connection) */
+  failReads: false,
 }))
 vi.mock('idb-keyval', () => ({
-  get: async (k: string) => env.kv.get(k),
+  get: async (k: string) => {
+    if (env.failReads) throw new DOMException('Connection to Indexed Database server lost', 'UnknownError')
+    return env.kv.get(k)
+  },
   set: async (k: string, v: unknown) => void env.kv.set(k, structuredClone(v)),
   update: async (k: string, f: (v: unknown) => unknown) => void env.kv.set(k, structuredClone(f(env.kv.get(k)))),
 }))
@@ -62,6 +67,7 @@ beforeEach(() => {
   objects.clear()
   env.requests.length = 0
   env.override = null
+  env.failReads = false
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -229,6 +235,21 @@ describe('sync safety', () => {
     await later
     expect(b2.S.getDB().groups[g.id]).toBeTruthy()
     expect(b2.sync.syncStatus().state).toBe('idle')
+  })
+
+  it('a failed read of the stored sync state leaves sync on, and the edit still reaches the server', async () => {
+    const a = await device()
+    await a.sync.enableSync(CODE)
+    env.failReads = true
+    const g = a.S.addGroup('While IndexedDB fails')
+    vi.setSystemTime(Date.now() + 60_000)
+    await a.sync.syncNow()
+    expect(a.sync.syncStatus().code).toBe(CODE)
+    expect(a.sync.syncStatus()).toMatchObject({ state: 'idle', dirty: false })
+    env.failReads = false
+    const b = await device()
+    await b.sync.enableSync(CODE)
+    expect(b.S.getDB().groups[g.id]?.name).toBe('While IndexedDB fails')
   })
 
   it('a moved vault that refuses writes shows an error instead of retrying quietly', async () => {

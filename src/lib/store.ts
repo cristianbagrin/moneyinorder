@@ -216,6 +216,9 @@ function revert(to: Map<string, Rec | null>, from: Map<string, Rec | null>) {
         if (w[k] === undefined) delete next[k]
         else next[k] = w[k]
       }
+      // Amounts put back are in the budget currency they were written in (it may have changed since: see repair).
+      const money = IN_BC[name as CollectionName]
+      if (money?.some((k) => !same(w[k], h[k])) && w.bc !== undefined) next.bc = w.bc
       if (!want.d !== !had.d) {
         if (want.d) next.d = 1
         else delete next.d
@@ -260,11 +263,15 @@ export function redo(): UndoEntry | null {
 export function commit(patch: Patch, asStamped = false) {
   const next = { ...db } as unknown as Record<string, Record<ID, Rec>>
   const written: [CollectionName, Rec][] = []
+  // the budget currency the amounts written are in: the one this commit sets, if it sets one
+  const set = (patch.meta as Rec[] | undefined)?.find((r) => r.id === 'settings' && !r.d) as Settings | undefined
+  const bc = set?.base ?? settings().base
   for (const name of Object.keys(patch) as CollectionName[]) {
     const recs = patch[name] as Rec[] | undefined
     if (!recs?.length) continue
     const coll = { ...next[name] }
-    for (const r of recs) {
+    for (const given of recs) {
+      const r = tagged(name, given, coll[given.id], bc)
       if (recording) {
         const key = `${name}|${r.id}`
         if (!recording.prev.has(key)) recording.prev.set(key, coll[r.id] ?? null)
@@ -277,18 +284,54 @@ export function commit(patch: Patch, asStamped = false) {
     next[name] = coll
   }
   if (!written.length) return
-  // Only edits to categories or groups, or money put on a deleted category, can leave something dangling.
+  // Only edits to categories or groups, money put on a deleted category, or new settings or rates (amounts
+  // waiting for a rate, see repair) can leave something to repair.
   const cats = next.cats as DB['cats']
-  const risky = written.some(([name, r]) => name === 'cats' || name === 'groups' || cats[(r as Txn).cat]?.d)
-  db = risky ? repair(next as unknown as DB) : (next as unknown as DB)
-  // What the repair brought back is stamped just after its deletion: the next edit must come later still,
+  const risky = written.some(
+    ([name, r]) => name === 'cats' || name === 'groups' || name === 'meta' || cats[(r as Txn).cat]?.d || ((r as Txn).bc ?? bc) !== bc,
+  )
+  const before = next as unknown as DB
+  db = risky ? repair(before) : before
+  // What the repair wrote is stamped just after the record's last write: the next edit must come later still,
   // or an edit to it would tie with the same repair made on another device and could lose.
-  if (risky) for (const r of [...Object.values(db.cats), ...Object.values(db.groups)] as Rec[]) if (r.u > lastStamp) lastStamp = r.u
+  if (db !== before) {
+    for (const name of COLLECTIONS) {
+      if (db[name] === before[name]) continue
+      for (const r of Object.values(db[name]) as Rec[]) if (r.u > lastStamp) lastStamp = r.u
+    }
+  }
   persistence?.wrote?.(written)
   emit()
   let since = Infinity
   for (const [, r] of written) if (r.u < since) since = r.u
   for (const fn of changeListeners) fn(since)
+}
+
+/** What holds amounts in the budget currency, and in which fields. */
+const IN_BC: Partial<Record<CollectionName, string[]>> = { txns: ['amt', 'cur', 'base'], assigns: ['amt'], counts: ['total', 'expected', 'rates'] }
+
+/**
+ * Name the budget currency a record's amounts are in (see BC): a new record and a new amount are in `bc`.
+ * A record whose amounts this write doesn't change keeps what it had, so an edit of a note on a record from
+ * before tags existed doesn't restamp its amount.
+ */
+function tagged(name: CollectionName, r: Rec, old: Rec | undefined, bc: string): Rec {
+  if (name === 'cats') {
+    const c = r as Category
+    if (!c.target || c.target.bc !== undefined) return r
+    const was = (old as Category | undefined)?.target
+    if (was) {
+      const { bc: _, ...rest } = was
+      if (same(rest, c.target)) return { ...c, target: was } as Category
+    }
+    return { ...c, target: { ...c.target, bc } } as Category
+  }
+  const keys = IN_BC[name]
+  const row = r as unknown as Record<string, unknown>
+  if (!keys || row.bc !== undefined) return r
+  const o = old as unknown as Record<string, unknown> | undefined
+  if (o && keys.every((k) => same(o[k], row[k]))) return o.bc === undefined ? r : ({ ...r, bc: o.bc } as Rec)
+  return { ...r, bc } as Rec
 }
 
 function tomb<T extends Rec>(r: T): T {
@@ -314,7 +357,18 @@ export function updateSettings(patch: Partial<Settings>) {
     const s = { ...settings(), ...rest }
     meta.push({ id: 'rates', u: 0, table: { base: s.base, rates: rates ?? s.rates, at: ratesAt ?? s.ratesAt } })
   }
-  if (meta.length) commit({ meta })
+  if (!meta.length) return
+  const was = settings().base
+  if (rest.base === undefined || rest.base === was) return commit({ meta })
+  // A budget currency set without converting (setting up a budget): what's here is relabeled, not converted.
+  const to = rest.base
+  commit({
+    meta,
+    txns: Object.values(db.txns).filter((t) => t.bc === was).map((t) => ({ ...t, bc: to })),
+    assigns: Object.values(db.assigns).filter((a) => a.bc === was).map((a) => ({ ...a, bc: to })),
+    counts: Object.values(db.counts).filter((c) => c.bc === was).map((c) => ({ ...c, bc: to })),
+    cats: Object.values(db.cats).filter((c) => c.target?.bc === was).map((c) => ({ ...c, target: { ...c.target!, bc: to } })),
+  })
 }
 
 /**
@@ -327,11 +381,12 @@ export function changeBase(next: string): boolean {
   const r = s.rates[next]
   if (!r) return false
   // Rounded the same way up and down, so −x and x stay opposites (a category spent to zero stays zero).
-  const f = (v: number) => Math.sign(v) * Math.round(Math.abs(v) / r) || 0
+  // (zero stays the zero it was: a -0 turned 0 would rewrite the record, and undo can't tell them apart)
+  const f = (v: number) => (v === 0 ? v : Math.sign(v) * Math.round(Math.abs(v) / r) || 0)
   // Convert every stored amount at the same rate, so the plan's balances don't shift.
   // An entry made in the new budget currency is simply its own amount.
-  const txns = Object.values(db.txns).map((t) => ({ ...t, base: t.kind === 'move' ? 0 : t.cur === next ? t.amt : f(t.base) }))
-  const assigns = Object.values(db.assigns).map((a) => ({ ...a, amt: f(a.amt) }))
+  const txns = Object.values(db.txns).map((t) => ({ ...t, base: t.kind === 'move' ? 0 : t.cur === next ? t.amt : f(t.base), bc: next }))
+  const assigns = Object.values(db.assigns).map((a) => ({ ...a, amt: f(a.amt), bc: next }))
   evenOut(txns, assigns, f, next)
   // A count's rates are restated too, or the next count would price old balances at the wrong scale.
   const restate = (old: Rates): Rates => {
@@ -339,10 +394,10 @@ export function changeBase(next: string): boolean {
     for (const [c, v] of Object.entries(old)) if (c !== next && c !== s.base) out[c] = Number((v / r).toPrecision(10))
     return out
   }
-  const counts = Object.values(db.counts).map((c) => ({ ...c, total: f(c.total), expected: f(c.expected), rates: restate(c.rates) }))
+  const counts = Object.values(db.counts).map((c) => ({ ...c, total: f(c.total), expected: f(c.expected), rates: restate(c.rates), bc: next }))
   const cats = Object.values(db.cats)
     .filter((c) => c.target)
-    .map((c) => ({ ...c, target: { ...c.target!, amount: f(c.target!.amount) } }))
+    .map((c) => ({ ...c, target: { ...c.target!, amount: f(c.target!.amount), bc: next } }))
   const rates: Rates = { [s.base]: Number((1 / r).toPrecision(10)) }
   for (const [c, v] of Object.entries(s.rates)) if (c !== next) rates[c] = Number((v / r).toPrecision(10))
   const extraCurrencies = [...new Set([s.base, ...s.extraCurrencies.filter((c) => c !== next)])]

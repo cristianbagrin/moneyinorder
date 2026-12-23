@@ -1,4 +1,6 @@
-import { COLLECTIONS, emptyDB, type DB, type ID, type Rec, type Stamps } from './types'
+import { settingsOf } from './budget'
+import { rateOf, type Rates } from './money'
+import { COLLECTIONS, emptyDB, type Category, type Count, type DB, type ID, type Rec, type Stamps, type Txn } from './types'
 
 // Records merge field by field: every field remembers when it last changed and the newer value wins,
 // so two devices editing different fields of one record both keep their change. Deletion stays per
@@ -9,8 +11,16 @@ import { COLLECTIONS, emptyDB, type DB, type ID, type Rec, type Stamps } from '.
 
 type Row = Record<string, unknown>
 const OWN = new Set(['id', 'u', 'd', 'f'])
-/** Fields that only make sense together: when one changes, all get the new time, so a merge never mixes them. */
-const TOGETHER = [['amt', 'cur', 'base']]
+/**
+ * Fields that only make sense together: when one changes, all get the new time, so a merge never mixes them.
+ * A record holds at most two fields of only one group: an entry's amount, currency, base amount and the
+ * currency that is in; a count's totals, rates and their currency; the settings' budget currency and its rates.
+ */
+const TOGETHER = [
+  ['amt', 'cur', 'base', 'bc'],
+  ['total', 'expected', 'rates', 'bc'],
+  ['base', 'rates'],
+]
 
 /** The record's field times, unless an older app version edited it (it bumps `u` but keeps a stale `f`). */
 function stampsOf(r: Rec): Stamps | null {
@@ -142,7 +152,7 @@ export function mergeRec<T extends Rec>(a: T, b: T): T {
   // the newer write wins, and a tie goes to one write for all of them, never one's amount with another's currency.
   const done = new Set<string>()
   for (const g of TOGETHER) {
-    const ks = g.filter((k) => keys.has(k))
+    const ks = g.filter((k) => keys.has(k) && !done.has(k))
     if (ks.length < 2) continue
     const ga = stampOf(a, ks[0])
     const gb = stampOf(b, ks[0])
@@ -205,6 +215,10 @@ export function hasNews(a: DB, b: DB): boolean {
  * A revived record is stamped just after its deletion, so devices repairing on their own write the same thing.
  */
 export function repair(db: DB): DB {
+  return revival(rebase(db))
+}
+
+function revival(db: DB): DB {
   const used = new Set<ID>()
   for (const id in db.txns) if (!db.txns[id].d) used.add(db.txns[id].cat)
   for (const id in db.assigns) if (!db.assigns[id].d && db.assigns[id].amt) used.add(db.assigns[id].cat)
@@ -224,8 +238,61 @@ export function repair(db: DB): DB {
   return { ...db, cats: allCats, groups: groups ?? db.groups }
 }
 
+/**
+ * Put amounts written in an earlier budget currency into the current one (see BC): a device that hadn't seen a
+ * change of budget currency yet logged an entry or assigned money in the old one, or its edit won over the
+ * conversion. Converted at the merged rates and stamped just after the record's last write, like a revived
+ * record, so every device converting on its own writes the same thing. With no rate for the old currency the
+ * record waits (a later rate refresh converts it).
+ */
+function rebase(db: DB): DB {
+  const s = settingsOf(db)
+  const to = s.base
+  const factor = (from: string | undefined): number | null => (from === undefined || from === to ? null : rateOf(from, s.rates, to))
+  const fx = (v: number, r: number) => (v === 0 ? v : Math.sign(v) * Math.round(Math.abs(v) * r) || 0)
+  let out: DB | null = null
+  const put = <K extends 'txns' | 'assigns' | 'counts' | 'cats'>(name: K, r: DB[K][ID], next: DB[K][ID]) => {
+    out ??= { ...db }
+    if (out[name] === db[name]) out[name] = { ...db[name] } as DB[K]
+    ;(out[name] as Record<ID, Rec>)[r.id] = restamp(r, next)
+  }
+  for (const id in db.txns) {
+    const t = db.txns[id]
+    const r = factor(t.bc)
+    if (r === null) continue
+    const base = t.kind === 'move' ? 0 : t.cur === to ? t.amt : fx(t.base, r)
+    put('txns', t, { ...t, base, bc: to } as Txn)
+  }
+  for (const id in db.assigns) {
+    const a = db.assigns[id]
+    const r = factor(a.bc)
+    if (r !== null) put('assigns', a, { ...a, amt: fx(a.amt, r), bc: to })
+  }
+  for (const id in db.counts) {
+    const c = db.counts[id]
+    const r = factor(c.bc)
+    if (r === null) continue
+    // The count's rates were for its own budget currency: restated, so the next count prices old balances right.
+    const rates: Rates = { [c.bc!]: Number(r.toPrecision(10)) }
+    for (const [k, v] of Object.entries(c.rates ?? {})) if (k !== to && k !== c.bc) rates[k] = Number((v * r).toPrecision(10))
+    put('counts', c, { ...c, total: fx(c.total, r), expected: fx(c.expected, r), rates, bc: to } as Count)
+  }
+  for (const id in db.cats) {
+    const c = db.cats[id]
+    const r = c.target ? factor(c.target.bc) : null
+    if (r === null) continue
+    put('cats', c, { ...c, target: { ...c.target!, amount: fx(c.target!.amount, r), bc: to } } as Category)
+  }
+  return out ?? db
+}
+
+/** Write `next` over `r` stamped just after it, so devices doing the same repair on their own write the same record. */
+function restamp<T extends Rec>(r: T, next: T): T {
+  return edit(r, next, r.u + 1) ?? r
+}
+
 function revive<T extends Rec>(r: T, extra: Partial<T>): T {
   const next = { ...r, ...extra }
   delete next.d
-  return edit(r, next, r.u + 1)!
+  return restamp(r, next)
 }
