@@ -254,7 +254,7 @@ function rebase(db: DB): DB {
   const put = <K extends 'txns' | 'assigns' | 'counts' | 'cats'>(name: K, r: DB[K][ID], next: DB[K][ID]) => {
     out ??= { ...db }
     if (out[name] === db[name]) out[name] = { ...db[name] } as DB[K]
-    ;(out[name] as Record<ID, Rec>)[r.id] = restamp(r, next)
+    ;(out[name] as Record<ID, Rec>)[r.id] = convertedOf(r, next)
   }
   for (const id in db.txns) {
     const t = db.txns[id]
@@ -289,6 +289,33 @@ function rebase(db: DB): DB {
 /** Write `next` over `r` stamped just after it, so devices doing the same repair on their own write the same record. */
 function restamp<T extends Rec>(r: T, next: T): T {
   return edit(r, next, r.u + 1) ?? r
+}
+
+/**
+ * `r` with its amounts converted (`next`): the fields that change, and those written together with them, are
+ * stamped just after those fields' own last write, never after the record's: an edit of another field (its note)
+ * made since doesn't make the converted amount newer than an amount another device wrote after it.
+ */
+function convertedOf<T extends Rec>(r: T, next: T): T {
+  const keys = new Set<string>()
+  fieldsOf(r, keys)
+  for (const k in next) if (!OWN.has(k)) keys.add(k)
+  const changed = new Set<string>()
+  for (const k of keys) if (!same((r as unknown as Row)[k], (next as unknown as Row)[k])) changed.add(k)
+  if (!changed.size) return r
+  for (const g of TOGETHER) if (g.some((k) => changed.has(k))) for (const k of g) if (keys.has(k)) changed.add(k)
+  let s = 0
+  for (const k of changed) s = Math.max(s, stampOf(r, k))
+  s += 1
+  const u = Math.max(r.u, s)
+  const values = new Map<string, unknown>()
+  const stamps = new Map<string, number>()
+  for (const k of keys) {
+    const v = (next as unknown as Row)[k]
+    values.set(k, v)
+    stamps.set(k, changed.has(k) && (v !== undefined || (r as unknown as Row)[k] !== undefined) ? s : stampOf(r, k))
+  }
+  return build(r.id, u, next.d, values, stamps, baseOf(r)) as T
 }
 
 function revive<T extends Rec>(r: T, extra: Partial<T>): T {
