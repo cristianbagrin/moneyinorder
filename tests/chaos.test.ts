@@ -7,7 +7,9 @@ import { vault as vaultHandler } from '../worker/vault'
 import { bucket, objects } from './fake-r2'
 import { check } from './fixtures/check'
 import { addMonths, monthOf, pad } from '../src/lib/dates'
+import { settingsOf } from '../src/lib/budget'
 import { merge, repair } from '../src/lib/merge'
+import { convert } from '../src/lib/money'
 import { COLLECTIONS, emptyDB, live, RTA, type Category, type DB, type Rec, type Target } from '../src/lib/types'
 
 // Chaos: two or three devices (one of them sometimes with two tabs) share one budget over the real sync server
@@ -802,7 +804,7 @@ class Oracle {
       const k = fk.slice(j + 1)
       const s = stampOf(r, k)
       const rk = rank((r as unknown as Row)[k])
-      const together = k === 'amt' || k === 'cur' || k === 'base'
+      const together = ['amt', 'cur', 'base', 'bc', 'total', 'expected', 'rates'].includes(k)
       if (b.s > s || (b.s === s && b.r > rk && !together)) out.push(`${fk}: has ${rk || 'nothing'} @${s}, ${b.who} saved ${b.r || 'nothing'} @${b.s}`)
       if (out.length >= max) return out
     }
@@ -980,9 +982,19 @@ function userAction(t: Tab): string {
         },
       ],
       [1, () => u('note', () => S.setNote(m, R.chance(0.2) ? '' : `${R.pick(NOTES)} ${R.int(100)}`))],
-      [1, () => u('rates', () => S.updateSettings({ rates: { ...S.settings().rates, EUR: 30 + R.int(10) }, ratesAt: Date.now() }))],
       [
-        0.4,
+        1,
+        () => {
+          // a euro is worth NT$30 to NT$39, in whatever the budget is in
+          const st = S.settings()
+          const twd = st.base === 'TWD' ? 1 : st.rates.TWD
+          if (st.base === 'EUR' || !twd) return null
+          const eur = Number(((30 + R.int(10)) * twd).toPrecision(10))
+          return u('rates', () => S.updateSettings({ rates: { ...st.rates, EUR: eur }, ratesAt: Date.now() }))
+        },
+      ],
+      [
+        0.8,
         () => {
           const next = R.pick(Object.keys(S.settings().rates).filter((c) => c !== base))
           if (!next) return null
@@ -1099,6 +1111,21 @@ async function step() {
     [2, 'clock'],
     [1, 'tabs'],
   ] as const)
+  // faults pass after a while (a stretch offline, a bad connection, storage that recovers)
+  for (const d of devices) {
+    if (d.idb !== 'ok' && R.chance(0.08)) {
+      note(`${d.name} IndexedDB recovers`)
+      setIdb(d, 'ok')
+    }
+    if (d.offline && R.chance(0.08)) {
+      d.offline = false
+      note(`${d.name} back online`)
+      for (const x of [...d.tabs]) dispatch(x, 'window', 'online')
+      await settle()
+    }
+    if (d.flaky && R.chance(0.05)) d.flaky = 0
+    if (d.lsFull && R.chance(0.05)) d.lsFull = false
+  }
   // a device whose app couldn't open is opened again now and then
   for (const d of devices) if (!d.tabs.length && R.chance(0.3)) await reopen(d)
   const t = someTab()
@@ -1373,6 +1400,19 @@ async function runSeed(seed: number): Promise<{ fails: string[]; fingerprint: st
   // nothing from nowhere, nothing twice
   for (const name of COLLECTIONS) for (const id in ref[name] as Record<string, Rec>) if (!written.has(`${name}|${id}`)) fails.push(`${name}|${id} was never written by any tab`)
   for (const d of duplicates(ref)) fails.push(d)
+  // every entry's base amount is in the budget's currency (not in one it had before a change of currency)
+  const st = settingsOf(ref)
+  for (const x of live(ref.txns)) {
+    if (x.kind === 'move' || Math.abs(x.amt) < 1000) continue
+    const want = convert(x.amt, x.cur, st.base, st.rates, st.base)
+    const ratio = x.base / want
+    if (!(ratio > 0.5 && ratio < 2)) fails.push(`txns|${x.id}: ${x.amt} ${x.cur} counts as ${x.base} ${st.base} (about ${want} expected)`)
+  }
+  // and whatever names the currency its amounts are in names the budget's
+  for (const name of ['txns', 'assigns', 'counts'] as const) {
+    for (const x of live(ref[name] as Record<string, Rec & { bc?: string }>)) if (x.bc && x.bc !== st.base) fails.push(`${name}|${x.id}: in ${x.bc}, the budget is in ${st.base}`)
+  }
+  for (const c of live(ref.cats)) if (c.target?.bc && c.target.bc !== st.base) fails.push(`cats|${c.id}: target in ${c.target.bc}, the budget is in ${st.base}`)
   // the money
   try {
     check(ref, `seed ${seed}`)
