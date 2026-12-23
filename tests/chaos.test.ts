@@ -629,6 +629,15 @@ function serverDB(): DB | null {
   for (const [k, e] of objects) if (k.startsWith(`vault-changes/${vaultId}/`)) db = merge(db, openBlob(e.data))
   return db
 }
+/**
+ * The server's budget as every device opens it: repaired (see merge.ts repair). A device converts an amount left in
+ * an old budget currency on its own, the same way on every device, and doesn't upload that: the server keeps it as
+ * it was until the entry is next edited.
+ */
+function serverOpened(): DB | null {
+  const db = serverDB()
+  return db && repair(db)
+}
 function serverVersion(): string {
   return [...objects].filter(([k]) => k.includes(vaultId)).map(([k, e]) => `${k}@${e.etag}`).sort().join(',')
 }
@@ -1312,7 +1321,7 @@ function heal() {
 /** Every tab idle with nothing to send, saved here, holding what the server holds. */
 function quiet(): string[] {
   const out: string[] = []
-  const server = serverDB()
+  const server = serverOpened()
   if (mail.length) out.push(`${mail.length} messages between tabs undelivered`)
   for (const t of alive()) {
     const s = t.sync.syncStatus()
@@ -1386,7 +1395,7 @@ async function runSeed(seed: number): Promise<{ fails: string[]; fingerprint: st
   // ---- the end state
   const tabs = alive()
   const ref = tabs[0].S.getDB()
-  const server = serverDB()!
+  const server = serverOpened()!
   for (const t of tabs.slice(1)) for (const d of diffDB(ref, t.S.getDB())) fails.push(`${tabs[0].id} vs ${t.id}: ${d}`)
   for (const d of diffDB(ref, server)) fails.push(`${tabs[0].id} vs server: ${d}`)
   for (const dev of devices) for (const d of diffDB(ref, repair(dev.kv.get('db') as DB), 3)) fails.push(`${tabs[0].id} vs ${dev.name}'s IndexedDB: ${d}`)
